@@ -6,3 +6,7 @@ manager/local.properties
 .gradle/
 *.iml
 .idea/
+
+# the packed module, produced by build.sh
+opensung-*.zip
+PalmRejectionFix-*.zip

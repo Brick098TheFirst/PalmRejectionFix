@@ -58,6 +58,9 @@ fun ManagerScreen(
     onRefresh: () -> Unit,
     onRequestOverlay: () -> Unit,
     onStartService: () -> Unit,
+    onOpenPointer: () -> Unit,
+    onOpenButtons: () -> Unit,
+    onOpenExceptions: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -158,6 +161,39 @@ fun ManagerScreen(
                             onClear = { onClearSlot(index) },
                         )
                     }
+                }
+            }
+
+            item {
+                SectionCard(title = "Pen tools") {
+                    NavRow(
+                        title = "Hover pointer",
+                        subtitle = if (state.prefs.pointerEnabled) {
+                            "On - ${state.prefs.pointerKind.title.lowercase()}, " +
+                                "${state.prefs.pointerSizeDp} dp"
+                        } else {
+                            "Off - draw a cursor under the pen, or use your own image"
+                        },
+                        onClick = onOpenPointer,
+                    )
+                    NavRow(
+                        title = "Pen button",
+                        subtitle = if (state.prefs.penButtonCode == 0) {
+                            "Ignored - calibrate it to map tap, double, triple and hold"
+                        } else {
+                            "Key 0x%x - %d of 4 gestures mapped".format(
+                                state.prefs.penButtonCode,
+                                state.prefs.penActions.size,
+                            )
+                        },
+                        onClick = onOpenButtons,
+                    )
+                    NavRow(
+                        title = "App exceptions",
+                        subtitle = "${state.prefs.exemptPalm.size} app(s) keep finger input, " +
+                            "${state.prefs.exemptButton.size} ignore the pen button",
+                        onClick = onOpenExceptions,
+                    )
                 }
             }
 
@@ -276,6 +312,34 @@ private fun ToggleRow(
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("Open", style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

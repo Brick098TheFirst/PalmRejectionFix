@@ -1047,6 +1047,129 @@ static void test_pen_class(void)
     }
 }
 
+
+/*
+ * Pen button gestures and per-app exceptions.
+ *
+ * Both are timing/parsing logic that cannot be exercised on a device without a
+ * pen in hand, and both decide whether something happens at all - so they are
+ * pinned down here.
+ */
+static void test_btn_gestures(void)
+{
+    struct config c;
+    struct btnstate b;
+
+    cfg_defaults(&c);
+    CHECK(c.pen_button_code == BTN_STYLUS);
+    CHECK(c.tap_ms == 250);
+    CHECK(c.multi_gap_ms == 350);
+    CHECK(c.hold_ms == 600);
+
+    /* a single tap is only known once the double-tap window has passed */
+    btn_init(&b);
+    CHECK(btn_step(&b, 1, 1000, &c) == BTN_GESTURE_NONE);
+    CHECK(btn_step(&b, 0, 1100, &c) == BTN_GESTURE_NONE);
+    CHECK(btn_step(&b, -1, 1200, &c) == BTN_GESTURE_NONE); /* still inside the gap */
+    CHECK(btn_step(&b, -1, 1500, &c) == BTN_GESTURE_TAP);
+    CHECK(btn_step(&b, -1, 1600, &c) == BTN_GESTURE_NONE); /* fires once */
+
+    /* two taps inside the gap */
+    btn_init(&b);
+    btn_step(&b, 1, 2000, &c);
+    CHECK(btn_step(&b, 0, 2080, &c) == BTN_GESTURE_NONE);
+    btn_step(&b, 1, 2200, &c);
+    CHECK(btn_step(&b, 0, 2260, &c) == BTN_GESTURE_NONE);
+    CHECK(btn_step(&b, -1, 2700, &c) == BTN_GESTURE_DOUBLE);
+
+    /* three taps resolve on the third release, without waiting */
+    btn_init(&b);
+    btn_step(&b, 1, 3000, &c);
+    btn_step(&b, 0, 3050, &c);
+    btn_step(&b, 1, 3150, &c);
+    btn_step(&b, 0, 3200, &c);
+    btn_step(&b, 1, 3300, &c);
+    CHECK(btn_step(&b, 0, 3350, &c) == BTN_GESTURE_TRIPLE);
+    CHECK(btn_step(&b, -1, 3900, &c) == BTN_GESTURE_NONE);
+
+    /* holding fires on the tick, not on the release */
+    btn_init(&b);
+    btn_step(&b, 1, 4000, &c);
+    CHECK(btn_step(&b, -1, 4300, &c) == BTN_GESTURE_NONE);
+    CHECK(btn_step(&b, -1, 4650, &c) == BTN_GESTURE_HOLD);
+    CHECK(btn_step(&b, 0, 4700, &c) == BTN_GESTURE_NONE); /* release after hold */
+    CHECK(btn_step(&b, -1, 5200, &c) == BTN_GESTURE_NONE); /* and no tap follows */
+
+    /* a press released later than hold_ms is a hold, never a tap */
+    btn_init(&b);
+    btn_step(&b, 1, 6000, &c);
+    CHECK(btn_step(&b, 0, 6700, &c) == BTN_GESTURE_HOLD);
+
+    /* a release without a press does nothing (stale key state after a grab) */
+    btn_init(&b);
+    CHECK(btn_step(&b, 0, 7000, &c) == BTN_GESTURE_NONE);
+
+    /* two taps too far apart are two separate taps */
+    btn_init(&b);
+    btn_step(&b, 1, 8000, &c);
+    btn_step(&b, 0, 8050, &c);
+    CHECK(btn_step(&b, -1, 8500, &c) == BTN_GESTURE_TAP);
+    btn_step(&b, 1, 8600, &c);
+    btn_step(&b, 0, 8650, &c);
+    CHECK(btn_step(&b, -1, 9100, &c) == BTN_GESTURE_TAP);
+
+    /* the gesture names are what the broadcast carries */
+    CHECK(!strcmp(btn_gesture_name(BTN_GESTURE_TAP), "tap"));
+    CHECK(!strcmp(btn_gesture_name(BTN_GESTURE_DOUBLE), "double"));
+    CHECK(!strcmp(btn_gesture_name(BTN_GESTURE_TRIPLE), "triple"));
+    CHECK(!strcmp(btn_gesture_name(BTN_GESTURE_HOLD), "hold"));
+    CHECK(!strcmp(btn_gesture_name(BTN_GESTURE_NONE), "none"));
+}
+
+static void test_btn_config(void)
+{
+    struct config c;
+
+    cfg_defaults(&c);
+    CHECK(cfg_apply(&c, "pen_button_code", "0x14b") == 0);
+    CHECK(c.pen_button_code == 0x14b);
+    CHECK(cfg_apply(&c, "pen_button_code", "331") == 0);
+    CHECK(c.pen_button_code == 331);
+    CHECK(cfg_apply(&c, "pen_button_code", "off") == 0);
+    CHECK(c.pen_button_code == 0);
+    CHECK(cfg_apply(&c, "pen_button_code", "0") == 0);
+    CHECK(c.pen_button_code == 0);
+    CHECK(cfg_apply(&c, "pen_button_code", "999999") == 0); /* out of range */
+    CHECK(c.pen_button_code == 0);
+
+    CHECK(cfg_apply(&c, "tap_ms", "300") == 0);
+    CHECK(c.tap_ms == 300);
+    CHECK(cfg_apply(&c, "tap_ms", "1") == 0); /* nonsense falls back */
+    CHECK(c.tap_ms == 250);
+    CHECK(cfg_apply(&c, "multi_gap_ms", "400") == 0);
+    CHECK(c.multi_gap_ms == 400);
+    CHECK(cfg_apply(&c, "multi_gap_ms", "99999") == 0);
+    CHECK(c.multi_gap_ms == 350);
+    CHECK(cfg_apply(&c, "hold_ms", "800") == 0);
+    CHECK(c.hold_ms == 800);
+    CHECK(cfg_apply(&c, "hold_ms", "10") == 0);
+    CHECK(c.hold_ms == 600);
+}
+
+static void test_exclude_matches(void)
+{
+    CHECK(exclude_matches("com.android.chrome", "com.android.chrome") == 1);
+    CHECK(exclude_matches("com.android.chrome", "com.android.chromex") == 0);
+    CHECK(exclude_matches("com.android.chromex", "com.android.chrome") == 0);
+    CHECK(exclude_matches("org.one\ncom.two", "com.two") == 1);
+    CHECK(exclude_matches("org.one, com.two", "com.two") == 1);
+    CHECK(exclude_matches("org.one;com.two", "org.one") == 1);
+    CHECK(exclude_matches("", "com.two") == 0);
+    CHECK(exclude_matches("org.one", "") == 0);
+    CHECK(exclude_matches("  \n  \t org.one \n ", "org.one") == 1);
+    CHECK(exclude_matches("com.a,com.ab", "com.ab") == 1);
+}
+
 int main(void)
 {
     test_decode();
@@ -1070,6 +1193,9 @@ int main(void)
     test_block_step();
     test_screen_state();
     test_pen_class();
+    test_btn_gestures();
+    test_btn_config();
+    test_exclude_matches();
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

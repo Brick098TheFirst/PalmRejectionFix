@@ -16,37 +16,57 @@ object ModuleConfig {
     const val LOG = "$STATE_DIR/opensungd.log"
     const val MENU = "$STATE_DIR/menu.json"
     const val ACTION_SH = "/data/adb/modules/opensung/action.sh"
+    const val MODULE_DIR = "/data/adb/modules/opensung"
+
+    /** Which packages are exempt from palm rejection (one per line, read by the daemon). */
+    const val EXCLUDE = "$STATE_DIR/exclude"
+
+    /** The package in front right now (written by the app, read by the daemon). */
+    const val FOREGROUND = "$STATE_DIR/foreground"
+
+    /** The pointer image the user uploaded, if any. */
+    const val POINTER_IMAGE = "$STATE_DIR/pointer.png"
+
+    /**
+     * The daemon binary for this device's ABI. The app spawns it for the pointer
+     * stream and to learn the pen button, so it never has to guess at hardware.
+     */
+    fun binary(): String {
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+        val dir = if (abi.startsWith("arm64")) "arm64-v8a" else "armeabi-v7a"
+        return "$MODULE_DIR/bin/$dir/opensungd"
+    }
 
     fun readConfig(): String = Root.readFile(CONFIG)
 
     fun enabled(): Boolean =
         Regex("(?m)^\\s*enabled\\s*=\\s*0\\s*$").find(readConfig()) == null
 
-    /** Flip `enabled` without disturbing anything else in the file. */
-    fun setEnabled(on: Boolean, cacheDir: File): Boolean {
+    /**
+     * Set one key in config.conf, leaving comments, ordering and unknown keys
+     * untouched, then make the daemon match it.
+     */
+    fun setValue(key: String, value: String, cacheDir: File): Boolean {
         var text = readConfig()
         if (text.isBlank()) {
             // the daemon has never run: fall back to the shipped template
-            text = Root.readFile("/data/adb/modules/opensung/config/default.conf")
+            text = Root.readFile("$MODULE_DIR/config/default.conf")
         }
         if (text.isBlank()) return false
-        val value = if (on) "1" else "0"
-        val line = Regex("(?m)^(\\s*enabled\\s*=\\s*).*$")
+        val line = Regex("(?m)^(\\s*" + Regex.escape(key) + "\\s*=\\s*).*$")
         text = if (line.containsMatchIn(text)) {
             line.replace(text, "${'$'}1$value")
         } else {
-            "enabled = $value\n$text"
+            "$key = $value\n$text"
         }
         if (!Root.writeFile(CONFIG, text, cacheDir)) return false
         applyNow()
         return true
     }
 
-    /**
-     * Make the running daemon match the file. action.sh does exactly that - it is
-     * the same script the Magisk Action button runs - so there is one code path,
-     * not two.
-     */
+    fun setEnabled(on: Boolean, cacheDir: File): Boolean =
+        setValue("enabled", if (on) "1" else "0", cacheDir)
+
     fun applyNow() {
         Root.su("test -f $ACTION_SH && sh $ACTION_SH >/dev/null 2>&1")
     }

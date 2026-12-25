@@ -79,9 +79,12 @@ if [ -f "$MODPATH/app/$APK_NAME" ]; then
     chmod 644 "$MODPATH/app/$APK_NAME" 2>/dev/null
     ui_print "- installing Opensung"
     if install_app; then
+        # the three things the app needs, granted by root: draw over apps, keep the
+        # overlay service alive, and see which app is in front for the exceptions
         appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
         appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
-        ui_print "- Opensung installed, overlay allowed by root (no prompts)"
+        appops set "$APP_PKG" GET_USAGE_STATS allow 2>/dev/null
+        ui_print "- Opensung installed, permissions granted by root (no prompts)"
     else
         ui_print "! the app could not be installed from here"
         ui_print "  service.sh retries at boot, or use the module's Action button"

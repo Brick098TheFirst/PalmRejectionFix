@@ -61,6 +61,7 @@ install_app() {
     # the icon is a system overlay window and has to outlive the activity
     appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
     appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
+    appops set "$APP_PKG" GET_USAGE_STATS allow 2>/dev/null
     am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" >> "$LOG" 2>&1
     log "info: hover service requested"
 }

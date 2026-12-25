@@ -140,9 +140,13 @@ in a way nothing else explains.
 
 The module ships a companion app. It is installed **while the module is being
 flashed**, not at boot: the installer runs as root with the package manager up, so
-`pm install -g` grants every runtime permission and two `appops` calls hand the app
-`SYSTEM_ALERT_WINDOW` and `START_FOREGROUND`. That means **no permission dialogs at
-all** - not for drawing over other apps, not for notifications.
+`pm install -g` grants every runtime permission and three `appops` calls hand the
+app `SYSTEM_ALERT_WINDOW`, `START_FOREGROUND` and `GET_USAGE_STATS`. That means
+**no permission dialogs at all** - not for drawing over other apps, not for
+notifications, not for the usage access that tells it which app is in front. Root
+can grant all three itself, so the app never asks. (An APK installed by hand
+instead of by the module has no such grant and will offer a button for the overlay
+one - everything else it can live without.)
 
 **What appears:** a translucent pen button at the middle of the **right** edge (side
 and vertical position are configurable in the app). It sits there while you work,
@@ -164,6 +168,64 @@ ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawi
 bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
 instead of being placed at a raw `y` that could land under the navigation bar.
 
+### Hover pointer
+
+Samsung's "Pointer" is a cursor that follows the pen above the glass. This is the
+same idea, drawn by the app from a coordinate stream the daemon provides
+(`opensungd -p` prints normalised x/y, pressure and in-range, so the app never
+needs to touch `/dev/input`):
+
+* five drawn shapes - **dot, ring, crosshair, cross, square** - with a size,
+  line-width and colour you pick, so a crosshair or a circle can be made to the
+  exact pixel size you want;
+* or **your own image**: pick a PNG or JPG once and it is copied into
+  `/data/adb/opensung/pointer.png`, where it survives reboots, module updates and
+  app reinstalls - no second cursor module needed;
+* it only appears while the pen is in range, and it never takes a touch
+  (`FLAG_NOT_TOUCHABLE`); the glyph has a dark halo underneath so it stays legible
+  over white pages as well as dark ones.
+
+### Pen button
+
+The side button is one evdev key, and which key depends on the pen - so there is
+nothing to guess at: **Calibrate** asks the daemon to listen (`opensungd -B`) and
+prints the code it saw, then writes it to `pen_button_code` in `config.conf`. From
+then on the daemon times the presses and broadcasts a gesture; the app decides what
+it does:
+
+| Gesture | How it is decided |
+| --- | --- |
+| Tap | press and release shorter than `tap_ms`, no second tap within `multi_gap_ms` |
+| Double tap | two taps within `multi_gap_ms` |
+| Triple tap | three taps within `multi_gap_ms` |
+| Press and hold | press held for `hold_ms`, fires without waiting for the release |
+
+Each gesture can run an app, take a screenshot, or send a key: back, home, recent
+apps, notification shade, play/pause, next/previous track, volume up/down, power
+menu. The timing lives in the daemon because only it sees the raw evdev clock; the
+actions live in the app because launching things needs an app context.
+
+### Quick Settings tile
+
+**Palm rejection** in the notification shade: one tap on, off, matching state either
+way. It flips the same `enabled` key through the same code path as the manager and
+the Magisk Action button, so none of the three can disagree.
+
+### Per-app exceptions
+
+Two separate lists, because they solve different problems:
+
+* **Palm rejection exceptions** - the daemon keeps hands off while that app is in
+  front. For drawing apps that do their own palm rejection and drop strokes when it
+  happens twice.
+* **Pen button exceptions** - the pen button does nothing while that app is in
+  front, so a stray tap while writing cannot launch something.
+
+The app publishes the foreground package to `/data/adb/opensung/foreground` (it has
+the usage-stats app-op, so this needs no prompt) and the daemon reads the list from
+`/data/adb/opensung/exclude` - two tiny files, checked when the pen arrives, not on
+every event.
+
 ### What the manager does
 
 | Control | Effect |
@@ -172,6 +234,9 @@ instead of being placed at a raw `y` that could land under the navigation bar.
 | Show the pen icon | on/off, applied to the running service immediately |
 | Left/right edge, vertical position | right edge by default; clamped to the safe area |
 | Five shortcuts | app picker (searchable, real icons) or the screenshot action, stored in `/data/adb/opensung/menu.json` so they survive module updates and app reinstalls |
+| Hover pointer | on/off, shape, size, line width, colour, or your own image |
+| Pen button | calibrate the key, then map tap / double / triple / hold |
+| App exceptions | separate lists for palm rejection and the pen button |
 | Refresh | re-reads the daemon's status file: pen, driver, blocking state, swallowed events |
 
 The manager needs root to change settings (it writes `/data/adb` and restarts the
@@ -215,6 +280,21 @@ template and documents every key. The interesting ones:
 
 Changes need a restart: reboot, or press **Action** in the Magisk app (it prints
 the status and log tail, then starts or stops the daemon to match `enabled`).
+
+### Pen button and exceptions
+
+```
+# evdev key the pen sends for its side button; the app's Calibrate fills this in
+pen_button_code = 0x14b     # 0 / off = ignore the button
+tap_ms = 250                # longest press still counted as a tap
+multi_gap_ms = 350          # longest gap between taps of one double/triple
+hold_ms = 600               # press this long = hold (fires immediately)
+```
+
+Apps that are in front and listed in `/data/adb/opensung/exclude` (one package per
+line, written by the app) keep finger input while the pen hovers. The status file
+and the Magisk Action report both show which app is in front and which ones are
+exempt, so a rule that is not doing what you expect is one tap away from an answer.
 
 ## How it works
 
@@ -374,6 +454,27 @@ ten seconds after the pen leaves the screen. So work down this list:
    pen (`tail -n 40 /data/adb/opensung/opensungd.log`, then the Action report).
 5. **Version skew:** the hover broadcast only exists in the 2.0.0 daemon. A 2.0.0
    app with a 1.3.0 module never receives a hover, so flash the 2.0.0 zip as well.
+
+### The pointer does not show
+
+1. Is it switched on? Manager -> **Pen pointer** -> toggle. It also needs the
+   overlay permission, which the module grants at install time.
+2. Does the daemon see the pen? `tail -n 40 /data/adb/opensung/opensungd.log`, or
+   the Action report. The pointer stream comes from the same digitiser.
+3. Test the stream directly:
+   `su -c '/data/adb/modules/opensung/bin/arm64-v8a/opensungd -p'` - hover the pen
+   and lines of `x y pressure inRange` should appear; Ctrl-C to stop.
+4. An uploaded image that was deleted still leaves the kind set to "My image" -
+   pick a shape again or upload another.
+
+### The pen button does nothing
+
+1. **Calibrate it** (Manager -> Pen button -> Calibrate). A pen that reports
+   `BTN_STYLUS2`, or an eraser flip, sends a different code than the default.
+2. Check the daemon is listening for it: the Action report prints
+   `button: code 0x...`, and `tail -n 40` shows `pen button: tap` when it fires.
+3. If the app in front is in the pen-button exception list, nothing happens on
+   purpose.
 
 ## Uninstall
 
