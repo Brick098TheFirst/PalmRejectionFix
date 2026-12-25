@@ -35,18 +35,40 @@ no app, no per-ROM build.
 
 ## Verify
 
-Everything is a shell command; no app needed.
+The quickest check is the Magisk **Action** button: it prints the daemon state,
+which devices were picked, how many finger events have been swallowed and the
+last 20 log lines, and it starts the daemon if it should be running but is not.
+
+Everything is also a shell command; no app needed.
 
 ```sh
-# what did it detect?
-su -c '/data/adb/modules/palmrejectionfix/bin/arm64-v8a/palmguard -d'
+BIN=/data/adb/modules/palmrejectionfix/bin/arm64-v8a/palmguard
+
+# what did it detect? (every input device, its class, and whether it can be grabbed)
+su -c "$BIN -d"
 
 # watch it work (logs "pen hovering -> touch input blocked" / "... restored")
 su -c 'tail -f /data/adb/palmguard/palmguard.log'
 
-# see the raw decisions without actually blocking anything
-su -c '/data/adb/modules/palmrejectionfix/bin/arm64-v8a/palmguard -n -v'
+# 20 second self test: hover the pen, tap the screen with a finger, read the summary
+su -c "$BIN -t 20"
 ```
+
+`palmguard -t 20` is the diagnostic to run when something feels wrong. It logs
+every pen event the digitiser actually sends, every decision, and finishes with:
+
+```
+summary: 2 block(s), 2 release(s), 14 touch event(s) swallowed
+         pen device: sec_e-pen, touch device(s): 1
+         the block engaged and swallowed finger events: touch input
+         was really taken away from the system.
+```
+
+14 swallowed events mean 14 finger events were taken off the input stack — the
+block is real. `no block happened` means the digitiser never reported the pen in
+range (wrong node, or the `pen_node` config is needed). `the block engaged but no
+finger event was seen` means fingers are arriving on a node that is not in the
+list, which the same output names.
 
 On a healthy T733 the dump looks like this (`PEN` is watched for hover, `TOUCH`
 is what gets grabbed; the pen node itself is never grabbed):
@@ -70,7 +92,8 @@ template and documents every key. The interesting ones:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `1` | master switch; also toggled by the Magisk **Action** button |
+| `enabled` | `1` | master switch (the **Action** button applies it: starts/stops the daemon) |
+| `hover_idle_ms` | `auto` | how long the digitiser may be silent before the pen counts as gone (`auto` = 400 ms when it reports `BTN_TOOL_PEN`, 1500 ms when it only reports ABS values) |
 | `pen_type` | `auto` | `auto`, `emr` (passive) or `bt` (battery/Bluetooth pen) |
 | `release_ms` | `auto` | how long touch stays blocked after the pen leaves range (`auto` = 120 ms passive, 300 ms Bluetooth) |
 | `stale_release_ms` | `auto` | safety release if the digitiser goes silent while blocking (`auto` = 8 s / 12 s, `0` = off) |
@@ -80,7 +103,7 @@ template and documents every key. The interesting ones:
 | `log_level` | `info` | `quiet`, `info` or `debug` |
 
 Changes need a restart: reboot, or press **Action** in the Magisk app (it prints
-the detected devices and toggles the module on/off).
+the status and log tail, then starts or stops the daemon to match `enabled`).
 
 ## How it works
 
@@ -101,6 +124,13 @@ There is no per-app trickery here and no framework code is touched.
   and the hover cursor keep working normally.
 * When the pen leaves range, the block is held for `release_ms` (hysteresis, so
   hovering at the edge of range doesn't flap) and then released.
+* "In range" is taken from `BTN_TOOL_PEN`/`BTN_TOOL_RUBBER`, `BTN_TOUCH` and
+  `ABS_PRESSURE` where the driver reports them. Drivers that never report
+  proximity go completely silent while the pen is held still, so on those the
+  window is widened to `hover_idle_ms` (1500 ms by default) — a 400 ms window
+  there used to drop the block while the pen was simply not moving.
+* Every event read from a grabbed touch node is counted. That counter is the
+  proof the block works: those events never reached Android.
 
 Safety rails, because a stuck grab would mean "no touch at all":
 
@@ -157,7 +187,8 @@ in the config to whatever the pen and touchscreen actually are.
 | log says `cannot set grab on …: Permission denied` | not running as root — check Magisk is active |
 | no `pen device:` line | the digitiser node is not present or is named unusually; run `palmguard -d` and set `pen_node` |
 | touch stays blocked after the pen is put away | check the log; a grab is always released on `stale_release_ms` at worst. Report the log |
-| nothing happens at all | the ROM already implements hover blocking, or the pen node is not what was classified as PEN |
+| nothing happens at all | press **Action** and read it: `daemon: not running` → check the log for why; `pen device: (none found)` → set `pen_node`; `touch devices: (none found)` → set `touch_node`; `finger events swallowed: 0` while blocking → fingers arrive on another node, send that output |
+| one node is listed for both pen and fingers | that ROM merges the digitiser and the touchscreen into a single evdev node, so grabbing it would kill the pen too — palmguard refuses and says so in the log. Send the `-d` output; this needs event re-injection through `uinput` |
 | pen stops drawing | that should be impossible (the pen node is never grabbed); if it happens, stop the daemon (`kill $(cat /data/adb/palmguard/palmguard.pid)`) and report the log |
 
 Logs: `/data/adb/palmguard/palmguard.log` (rotated to `.log.old` past 512 KB).

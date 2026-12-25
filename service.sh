@@ -30,6 +30,10 @@ if [ ! -f "$BIN" ]; then
 fi
 chmod 755 "$BIN" 2>/dev/null
 
+# record the input device inventory once per boot: it is the first thing needed
+# to explain why a hover did or did not block, and the Action button shows it
+"$BIN" -d >> "$LOG" 2>&1
+
 if grep -qE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*0' "$CONF" 2>/dev/null; then
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: disabled by config, not starting" >> "$LOG"
     exit 0
