@@ -8,7 +8,8 @@ set -eu
 cd "$(dirname "$0")"
 
 ZIG=${ZIG:-zig}
-if ! "$ZIG" version >/dev/null 2>&1; then
+# unquoted on purpose: ZIG may be a command with arguments ("python3 -m ziglang")
+if ! $ZIG version >/dev/null 2>&1; then
     if python3 -c 'import ziglang' >/dev/null 2>&1; then
         ZIG="python3 -m ziglang"
     else

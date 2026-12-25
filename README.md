@@ -180,6 +180,27 @@ without a tablet: evdev record decoding, config parsing, device classification,
 the hover state machine, release timing, screen-state and pen-type detection
 (run against fixture directories).
 
+## Releases and CI
+
+`.github/workflows/build.yml` runs on every push and pull request:
+
+1. `zig` is installed from its pinned PyPI wheel (self-contained, no third-party
+   action and no dependency on the runner's zig version);
+2. the host logic tests run and the daemon is compiled once with `-Werror`, so a
+   new warning fails the build;
+3. `./build.sh` cross compiles both ABIs and packs the module zip;
+4. the artifacts are checked: static ELF, correct machine type, no dynamic
+   loader, and a zip that contains every module file with the exec bits set;
+5. the zip is uploaded as a build artifact (30 days).
+
+Pushing a `v*` tag additionally publishes a release with the zip attached:
+
+```sh
+# bump version= and versionCode= in module.prop first
+git tag v1.0.1
+git push origin v1.0.1
+```
+
 Layout:
 
 ```
@@ -192,6 +213,7 @@ bin/<abi>/palmguard    the daemon (static, both Android ABIs)
 src/palmguard.c        the whole daemon, one file
 tests/test_logic.c     host tests for the decision logic
 build.sh               tests + cross compile + zip
+.github/workflows/     CI: build, verify, artifact, release on tags
 ```
 
 ## Credits
