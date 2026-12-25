@@ -10,6 +10,60 @@ STATE=/data/adb/opensung
 CONF=$STATE/config.conf
 LOG=$STATE/opensungd.log
 APP_PKG=dev.brick.opensung
+APK=$MODDIR/app/opensung-manager.apk
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
+
+# The package manager is not always up when late_start runs, and a `pm install`
+# that races the boot fails with "Could not access the Package Manager" - the
+# app then simply never appears, with nothing in the UI to say why. So the
+# install runs in the background: wait for boot_completed, retry, and record the
+# outcome either way.
+app_version() {
+    dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1
+}
+
+install_app() {
+    if [ ! -f "$APK" ]; then
+        log "warning: this module build has no app/opensung-manager.apk (palm rejection only)"
+        return
+    fi
+    n=0
+    while [ "$(getprop sys.boot_completed)" != 1 ] && [ "$n" -lt 60 ]; do
+        sleep 2
+        n=$((n + 1))
+    done
+    V=$(app_version)
+    if [ -z "$V" ]; then
+        log "info: installing opensung manager"
+        attempt=1
+        while [ "$attempt" -le 3 ]; do
+            pm install -r -g "$APK" >> "$LOG" 2>&1
+            V=$(app_version)
+            [ -n "$V" ] && break
+            # a build signed with a different key cannot update in place; the app
+            # keeps nothing of value in its own storage (settings live in /data/adb)
+            log "warning: install attempt $attempt failed, reinstalling from scratch"
+            pm uninstall "$APP_PKG" >> "$LOG" 2>&1
+            pm install -r -g "$APK" >> "$LOG" 2>&1
+            V=$(app_version)
+            [ -n "$V" ] && break
+            sleep 5
+            attempt=$((attempt + 1))
+        done
+    fi
+    if [ -n "$V" ]; then
+        log "info: opensung manager installed (versionCode $V)"
+    else
+        log "error: could not install opensung manager - flash again, or install app/opensung-manager.apk by hand"
+        return
+    fi
+    # the icon is a system overlay window and has to outlive the activity
+    appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
+    appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
+    am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" >> "$LOG" 2>&1
+    log "info: hover service requested"
+}
 
 mkdir -p "$STATE"
 chmod 700 "$STATE" 2>/dev/null
@@ -36,7 +90,8 @@ chmod 755 "$BIN" 2>/dev/null
 "$BIN" -d >> "$LOG" 2>&1
 
 if grep -qE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*0' "$CONF" 2>/dev/null; then
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: disabled by config, not starting" >> "$LOG"
+    log "info: disabled by config, not starting"
+    install_app &
     exit 0
 fi
 
@@ -56,32 +111,8 @@ else
 fi
 
 # --- companion app -------------------------------------------------------------
-# The app ships inside the module. Install it here (the package manager is up by
-# late_start) and give it the two grants it needs as root, so the user never has
-# to hunt through Settings:
-#   SYSTEM_ALERT_WINDOW - the hover icon is an overlay window
-#   START_FOREGROUND    - lets it keep that window alive as a foreground service
-# Then start its hover service, which waits (doing nothing) until opensungd says
-# the pen is hovering.
-APK=$MODDIR/app/opensung-manager.apk
-if [ -f "$APK" ]; then
-    INSTALLED=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1)
-    if [ -z "$INSTALLED" ]; then
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: installing opensung manager" >> "$LOG"
-        pm install -r -g "$APK" >> "$LOG" 2>&1
-        if [ "$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1)" = "" ]; then
-            # a build signed with a different key cannot update in place; the app
-            # keeps nothing of value in its own storage (settings live in /data/adb)
-            echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: re-signing detected, reinstalling the app" >> "$LOG"
-            pm uninstall "$APP_PKG" >> "$LOG" 2>&1
-            pm install -r -g "$APK" >> "$LOG" 2>&1
-        fi
-    else
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: opensung manager already installed (versionCode $INSTALLED)" >> "$LOG"
-    fi
-    appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
-    appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
-    # the manager edits config.conf and restarts the daemon, so it needs root:
-    # user grants it in their root manager once, the module cannot do that for them
-    am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" >> "$LOG" 2>&1
-fi
+# The app ships inside the module as app/opensung-manager.apk. Installing it is a
+# background job (see install_app above), so a slow package manager delays the
+# app instead of failing it, and the daemon - which is what actually blocks
+# fingers - is never held up behind an install.
+install_app &

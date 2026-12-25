@@ -342,6 +342,35 @@ in the config to whatever the pen and touchscreen actually are.
 
 Logs: `/data/adb/opensung/opensungd.log` (rotated to `.log.old` past 512 KB).
 
+### The pen icon does not appear
+
+The icon is drawn by **opensung manager**, not by the daemon, and it only exists
+while the pen is actually hovering - there is nothing to see when the pen is away.
+So work down this list:
+
+1. **Is the app installed?** `The icon cannot exist without it.` Check with
+   `dumpsys package dev.brick.opensung | grep versionCode`. If it is missing, the
+   module build you flashed either predates the app (every release before 2.0.0
+   has no `app/` inside) or the install lost a race with the package manager.
+2. **Fix it in one tap:** Magisk -> opensung -> **Action**. The report now prints
+   whether the app is installed, whether the overlay app-op is allowed and whether
+   the hover service is running, then installs the app if it is missing and starts
+   the service.
+3. **Manually:** install `opensung-manager-<version>.apk` (sideloading it is fine),
+   then tap **Grant overlay** in the app - `SYSTEM_ALERT_WINDOW` cannot be granted
+   silently when the app is installed by hand.
+4. **Does the app work at all?** Fake a hover, no pen needed:
+
+   ```
+   su -c 'am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung --ei near 1 --es reason manual'
+   ```
+
+   The icon should appear for about six seconds. If it does, the app is healthy and
+   the problem is the other side: the daemon is not running or is not seeing the
+   pen (`tail -n 40 /data/adb/opensung/opensungd.log`, then the Action report).
+5. **Version skew:** the hover broadcast only exists in the 2.0.0 daemon. A 2.0.0
+   app with a 1.3.0 module never receives a hover, so flash the 2.0.0 zip as well.
+
 ## Uninstall
 
 Remove the module in the Magisk app and reboot. `uninstall.sh` stops the daemon,
