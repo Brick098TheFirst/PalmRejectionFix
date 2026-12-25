@@ -27,6 +27,25 @@ ICONS = {
     "ic_restart": "restart_alt",
     "ic_info": "info",
     "ic_touch": "touch_app",
+    # Opensung Notes
+    "ic_note": "note_stack",
+    "ic_add": "add",
+    "ic_undo": "undo",
+    "ic_redo": "redo",
+    "ic_pen": "edit",
+    "ic_eraser": "ink_eraser",
+    "ic_highlighter": "format_ink_highlighter",
+    "ic_lasso": "gesture_select",
+    "ic_text": "text_fields",
+    "ic_math": "function",
+    "ic_page": "note_add",
+    "ic_more": "more_vert",
+    "ic_back": "arrow_back",
+    "ic_pdf": "picture_as_pdf",
+    "ic_delete": "delete",
+    "ic_check": "check",
+    "ic_left": "chevron_left",
+    "ic_right": "chevron_right",
 }
 
 OUT = Path(__file__).resolve().parent.parent / "manager/src/main/res/drawable"
