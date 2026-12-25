@@ -41,7 +41,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PALMGUARD_VERSION "1.1.0"
+#define PALMGUARD_VERSION "1.2.0"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define LOG_QUIET 0
@@ -53,6 +53,10 @@
 
 #define DEFAULT_STATE_DIR "/data/adb/palmguard"
 #define LOG_MAX_BYTES (512 * 1024)
+
+/* defined further down, used by the startup self test */
+static void write_status(void);
+static int hover_idle_ms(void);
 
 /* Digitisers that report proximity with BTN_TOOL_PEN track the pen exactly, so
  * only a short activity fallback is needed. Digitisers that never send tool
@@ -694,30 +698,84 @@ static int pen_docked(const char *dock_path)
  * slider at minimum" state and must never be read as "off", and framebuffer or
  * LED nodes are guesses that are absent or meaningless on many kernels.
  */
-static int screen_is_off(const char *root)
+static int drm_dpms_state(const char *root)
+{
+    char dirpath[256];
+    DIR *dir;
+    struct dirent *de;
+    int result = -1;
+
+    snprintf(dirpath, sizeof dirpath, "%s/sys/class/drm", root);
+    dir = opendir(dirpath);
+    if (!dir)
+        return -1;
+    while ((de = readdir(dir)) && result < 0) {
+        char path[512];
+        char buf[32];
+
+        if (strncmp(de->d_name, "card", 4) != 0)
+            continue;
+        snprintf(path, sizeof path, "%s/%s/dpms", dirpath, de->d_name);
+        if (read_file_text(path, buf, sizeof buf) < 0)
+            continue;
+        str_trim(buf);
+        if (!strcasecmp(buf, "on"))
+            result = 0;
+        else if (!strcasecmp(buf, "off") || !strcasecmp(buf, "standby") ||
+                 !strcasecmp(buf, "suspend"))
+            result = 1;
+    }
+    closedir(dir);
+    return result;
+}
+
+static int backlight_is_off(const char *root)
 {
     char dirpath[256];
     DIR *dir;
     struct dirent *de;
     long value;
+    int result = -1;
 
     snprintf(dirpath, sizeof dirpath, "%s/sys/class/backlight", root);
     dir = opendir(dirpath);
     if (!dir)
         return -1;
-    while ((de = readdir(dir))) {
+    while ((de = readdir(dir)) && result < 0) {
         char path[512];
 
         if (de->d_name[0] == '.')
             continue;
         snprintf(path, sizeof path, "%s/%s/actual_brightness", dirpath, de->d_name);
-        if (read_sysfs_long(path, &value) == 0) {
-            closedir(dir);
-            return value <= 0 ? 1 : 0;
-        }
+        if (read_sysfs_long(path, &value) == 0)
+            result = value <= 0 ? 1 : 0;
     }
     closedir(dir);
-    return -1;
+    return result;
+}
+
+/*
+ * 1 = screen off, 0 = on, -1 = unknown. root prefixes test fixtures, "" = real fs.
+ *
+ * This only ever decides whether to *skip* blocking, so a wrong "off" turns the
+ * module into a silent no-op - which is precisely what happened on the T733:
+ * /sys/class/graphics/fb0/blank reads 1 there even while the panel is lit, and
+ * that guess used to be trusted. Only two things are trusted now:
+ *
+ *   1. the DRM connector's dpms state - what the display pipeline is doing;
+ *   2. a backlight's actual_brightness - what the panel is really showing.
+ *
+ * A plain "brightness" of 0 is "screen on, slider at minimum" and is never read
+ * as "off". Unknown means "on": the guard may only make the module less eager,
+ * never blind.
+ */
+static int screen_is_off(const char *root)
+{
+    int state = drm_dpms_state(root);
+
+    if (state >= 0)
+        return state;
+    return backlight_is_off(root);
 }
 
 /* ------------------------------------------------------------------ *
@@ -792,6 +850,36 @@ static void penstate_feed(struct penstate *s, const struct pevent *ev, int64_t n
         /* we lost events; do not let the safety timeout fire immediately */
         s->last_event = now;
     }
+}
+
+/*
+ * Decode proximity out of a key bitset.
+ *
+ * The kernel reports the *current* state here, not the last event, which is what
+ * makes this the one trustworthy source for a pen that is held still: evdev
+ * filters unchanged values for devices without INPUT_PROP_DIRECT (the T733's
+ * sec_e-pen is one), so a motionless hovering pen can be completely silent while
+ * it is very much in range. 1 = in range, 0 = gone, -1 = this device cannot say.
+ */
+static int tool_from_keybits(const unsigned long *keyb)
+{
+    if (BIT_TEST(keyb, BTN_TOOL_PEN) || BIT_TEST(keyb, BTN_TOOL_RUBBER))
+        return 1;
+    if (BIT_TEST(keyb, BTN_TOUCH))
+        return 1;
+    return 0;
+}
+
+static int pen_tool_state(const struct idev *pen)
+{
+    unsigned long keyb[BIT_LONGS(KEY_CNT)];
+
+    if (pen->fd < 0 || !pen->caps.tool_key)
+        return -1;
+    memset(keyb, 0, sizeof keyb);
+    if (ioctl(pen->fd, EVIOCGKEY(sizeof keyb), keyb) < 0)
+        return -1;
+    return tool_from_keybits(keyb);
 }
 
 /* Returns the current "pen is in range" verdict and records transitions. */
@@ -888,6 +976,8 @@ struct daemon {
     int screen_off;
 
     char state_dir[192];
+    int selftest_state; /* 0 = not run, 1 = ok, 2 = grab failed, 3 = no touch node */
+    char suppress[24];  /* why near was dropped, "" when nothing did */
     int64_t started;
     int64_t last_status;
     unsigned long blocks;
@@ -1106,6 +1196,42 @@ static void seed_pen_state(struct idev *pen)
     }
 }
 
+/*
+ * Prove the mechanism once per start: grab and release every touch node. If the
+ * grab fails (permissions, another grabber) the module cannot possibly block,
+ * and that must be visible instead of looking like "the pen was never seen".
+ */
+static void grab_selftest(void)
+{
+    int i;
+    int ok = 0;
+    int failed = 0;
+
+    if (g.selftest_state || g.bs.blocked)
+        return;
+    if (g.ntouch == 0) {
+        /* give the input stack a few seconds to enumerate before calling it
+         * missing, otherwise a slow boot reports a failure that never happened */
+        if (now_ms() - g.started < 5000)
+            return;
+        g.selftest_state = 3;
+        log_msg(LOG_INFO, "grab self-test: no touch device to grab - nothing can be blocked");
+        write_status();
+        return;
+    }
+    for (i = 0; i < g.ntouch; i++) {
+        if (touch_grab(&g.touch[i], 1) == 0) {
+            touch_grab(&g.touch[i], 0);
+            ok++;
+        } else {
+            failed++;
+        }
+    }
+    g.selftest_state = failed == 0 ? 1 : 2;
+    log_msg(LOG_INFO, "grab self-test: %d ok, %d failed", ok, failed);
+    write_status();
+}
+
 static void prepare_pen(void)
 {
     struct idev *pen;
@@ -1278,8 +1404,6 @@ static void drain_touch_events(void)
     }
 }
 
-static int hover_idle_ms(void);
-
 /* What the Action button shows. Rewritten atomically (tmp + rename). */
 static void write_status(void)
 {
@@ -1321,6 +1445,12 @@ static void write_status(void)
     fprintf(fp, "pen_reports_tool_keys=%d\n", g.npens > 0 ? (int)g.pens[0].caps.tool_key : 0);
     fprintf(fp, "hover_idle_ms=%d\n", hover_idle_ms());
     fprintf(fp, "screen_off=%d\n", g.screen_off);
+    fprintf(fp, "grab_selftest=%s\n",
+            g.selftest_state == 1   ? "ok"
+            : g.selftest_state == 2 ? "FAILED - cannot grab the touch device"
+            : g.selftest_state == 3 ? "FAILED - no touch device found"
+                                    : "not run yet");
+    fprintf(fp, "not_blocking_because=%s\n", g.suppress[0] ? g.suppress : "-");
     fprintf(fp, "touch_count=%d\n", g.ntouch);
     fprintf(fp, "touch_devices=%s\n", touch[0] ? touch : "(none found)");
     fprintf(fp, "blocks=%lu\n", g.blocks);
@@ -1362,6 +1492,23 @@ static void update_state(void)
     stale_ms = g.cfg.stale_release_ms >= 0 ? g.cfg.stale_release_ms
                                            : (g.pen_class == PENCLASS_BT ? 12000 : 8000);
     release_ms = g.cfg.release_ms >= 0 ? g.cfg.release_ms : (g.pen_class == PENCLASS_BT ? 300 : 120);
+    /*
+     * Digitisers that report a tool key can be asked directly. Polling costs one
+     * ioctl per loop and makes the decision independent of whether any event was
+     * ever delivered - a pen resting motionless above the glass stays "in range"
+     * instead of timing out, and the moment it leaves the field the bit clears.
+     */
+    if (g.npens > 0) {
+        int tool = pen_tool_state(&g.pens[0]);
+
+        if (tool >= 0) {
+            g.ps.tool_pen = tool;
+            g.ps.tool_reported_off = 1; /* proximity is known: silence is not proximity */
+            if (tool)
+                g.ps.last_event = now;
+        }
+    }
+
     near = penstate_update(&g.ps, now, hover_idle_ms(), stale_ms);
 
     /* a docked, charging battery pen must never be able to lock touch out */
@@ -1372,6 +1519,7 @@ static void update_state(void)
                 log_msg(LOG_DEBUG, "pen is docked/charging, not blocking");
                 near = 0;
                 g.ps.transition = now;
+                snprintf(g.suppress, sizeof g.suppress, "pen docked");
             }
         }
     }
@@ -1397,7 +1545,12 @@ static void update_state(void)
         /* pen hovering with the panel off: do not swallow the next wake touch */
         near = 0;
         g.ps.transition = now;
+        if (strcmp(g.suppress, "screen off") != 0)
+            log_msg(LOG_INFO, "pen is in range but the screen is off -> not blocking");
+        snprintf(g.suppress, sizeof g.suppress, "screen off");
     }
+    if (near)
+        g.suppress[0] = '\0';
 
     action = block_step(&g.bs, near, g.ps.transition, now, release_ms);
     if (action == BLOCK_GRAB) {
@@ -1696,6 +1849,7 @@ int main(int argc, char **argv)
             scan_devices();
         }
         prepare_pen();
+        grab_selftest();
 
         for (i = 0; i < g.npens; i++) {
             if (g.pens[i].fd < 0)
