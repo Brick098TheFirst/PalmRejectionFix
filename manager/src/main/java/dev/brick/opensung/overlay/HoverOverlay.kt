@@ -196,7 +196,7 @@ class HoverOverlay(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
             background = roundedSurface()
-            elevation = dp(6f)
+            elevation = 6f * density
         }
         items.forEach { slot ->
             card.addView(buildRow(slot))
@@ -206,7 +206,7 @@ class HoverOverlay(private val context: Context) {
 
     private fun roundedSurface(): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(20f)
+        cornerRadius = 20f * density
         setColor(Color.argb(242, 40, 38, 44))
     }
 
@@ -270,7 +270,7 @@ class HoverOverlay(private val context: Context) {
 
     private fun roundedRow(): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(14f)
+        cornerRadius = 14f * density
         setColor(Color.TRANSPARENT)
     }
 
