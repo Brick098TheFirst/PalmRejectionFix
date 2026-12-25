@@ -98,6 +98,11 @@ static void test_config(void)
     CHECK(c.release_ms == -1);
     CHECK(cfg_apply(&c, "stale_release_ms", "0") == 0);
     CHECK(c.stale_release_ms == 0);
+    CHECK(c.hover_idle_ms == -1);
+    CHECK(cfg_apply(&c, "hover_idle_ms", "2500") == 0);
+    CHECK(c.hover_idle_ms == 2500);
+    CHECK(cfg_apply(&c, "hover_idle_ms", "auto") == 0);
+    CHECK(c.hover_idle_ms == -1);
     CHECK(cfg_apply(&c, "pen_node", "/dev/input/event4") == 0);
     CHECK(!strcmp(c.pen_node, "/dev/input/event4"));
     CHECK(cfg_apply(&c, "pen_node", "auto") == 0);
@@ -144,6 +149,56 @@ static void test_classify(void)
     cfg_defaults(&c);
     snprintf(c.touch_node, sizeof c.touch_node, "/dev/input/event4");
     CHECK(classify_dev(&c, "/dev/input/event4", "sec_e-pen", &pen) == DEV_TOUCH);
+}
+
+/* Anything that can deliver a finger has to end up in the touch bucket, and
+ * nothing that can deliver a pen may. This is the list that decides whether a
+ * hover actually blocks, so it is checked for each shape seen in the wild. */
+static void test_classify_wide(void)
+{
+    struct config c;
+    struct devcaps direct_single, direct_no_key, mt_not_direct, keys_only, pen_mt_direct;
+
+    cfg_defaults(&c);
+    memset(&direct_single, 0, sizeof direct_single);
+    direct_single.direct = 1;
+    direct_single.touch_key = 1;
+
+    memset(&direct_no_key, 0, sizeof direct_no_key);
+    direct_no_key.direct = 1;
+
+    memset(&mt_not_direct, 0, sizeof mt_not_direct);
+    mt_not_direct.mult_touch = 1;
+    mt_not_direct.touch_key = 1;
+
+    memset(&keys_only, 0, sizeof keys_only);
+    keys_only.direct = 1;
+
+    memset(&pen_mt_direct, 0, sizeof pen_mt_direct); /* digitiser that also does MT + DIRECT */
+    pen_mt_direct.mult_touch = 1;
+    pen_mt_direct.direct = 1;
+    pen_mt_direct.stylus_keys = 1;
+    pen_mt_direct.tool_key = 1;
+
+    /* single-contact DIRECT panel: still a finger device */
+    CHECK(classify_dev(&c, "/dev/input/event3", "sec_touchscreen", &direct_single) == DEV_TOUCH);
+    CHECK(classify_dev(&c, "/dev/input/event3", "ft5x06_ts", &direct_single) == DEV_TOUCH);
+    /* DIRECT without BTN_TOUCH is not necessarily a finger device */
+    CHECK(classify_dev(&c, "/dev/input/event3", "something_panel", &direct_no_key) == DEV_OTHER);
+    /* classic mt touchscreen without INPUT_PROP_DIRECT */
+    CHECK(classify_dev(&c, "/dev/input/event7", "fts_ts", &mt_not_direct) == DEV_TOUCH);
+    /* keyboards, power buttons, cover keyboard nodes stay untouched */
+    CHECK(classify_dev(&c, "/dev/input/event6", "gpio-keys", &keys_only) == DEV_OTHER);
+    CHECK(classify_dev(&c, "/dev/input/event6", "sec_touchpad", &mt_not_direct) == DEV_OTHER);
+    CHECK(classify_dev(&c, "/dev/input/event6", "bluetooth keyboard", &mt_not_direct) == DEV_OTHER);
+    CHECK(classify_dev(&c, "/dev/input/event6", "sec_touchkey", &keys_only) == DEV_OTHER);
+    /* an oddly named digitiser without tool keys is still the pen */
+    direct_no_key.tilt = 1;
+    CHECK(classify_dev(&c, "/dev/input/event5", "some_digitizer_input", &direct_no_key) == DEV_PEN);
+    direct_no_key.tilt = 0;
+
+    /* pen capability wins over every finger shape */
+    CHECK(classify_dev(&c, "/dev/input/event4", "sec_e-pen", &pen_mt_direct) == DEV_PEN);
 }
 
 static void test_penstate_tool_keys(void)
@@ -210,6 +265,242 @@ static void test_penstate_activity_fallback(void)
     CHECK(penstate_update(&s, 2050, 400, 8000) == 1);
     CHECK(penstate_update(&s, 2399, 400, 8000) == 1);
     CHECK(penstate_update(&s, 2401, 400, 8000) == 0);
+}
+
+/* A digitiser that never sends BTN_TOOL_PEN goes completely silent while the
+ * pen is held still in range. The window has to be wide enough to survive that,
+ * or the block drops out mid-hover - the bug this guards against. */
+static void test_hover_idle_window(void)
+{
+    struct penstate s;
+    struct pevent e;
+    int idle = HOVER_IDLE_NOTOOL_MS;
+
+    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    e = ev_abs(ABS_X, 500);
+    penstate_feed(&s, &e, 1000);
+    CHECK(penstate_update(&s, 1000, idle, 8000) == 1);
+    CHECK(penstate_update(&s, 1000 + idle - 1, idle, 8000) == 1); /* still hovering */
+    CHECK(penstate_update(&s, 1000 + idle + 1, idle, 8000) == 0); /* pen gone */
+    CHECK(idle > ACTIVITY_IDLE_MS);
+
+    /* the same silence with the old 400 ms window would already have dropped */
+    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    e = ev_abs(ABS_TILT_X, 3);
+    penstate_feed(&s, &e, 1000);
+    CHECK(penstate_update(&s, 1000 + ACTIVITY_IDLE_MS + 1, ACTIVITY_IDLE_MS, 8000) == 0);
+
+    /* a hover exit that IS reported still wins immediately */
+    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    e = ev_key(BTN_TOOL_PEN, 1);
+    penstate_feed(&s, &e, 1000);
+    CHECK(penstate_update(&s, 1100, idle, 8000) == 1);
+    e = ev_key(BTN_TOOL_PEN, 0);
+    penstate_feed(&s, &e, 1200);
+    CHECK(penstate_update(&s, 1200, idle, 8000) == 0);
+
+    /* fingertip on the glass keeps the block up even in total silence */
+    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    e = ev_abs(ABS_PRESSURE, 900);
+    penstate_feed(&s, &e, 1000);
+    CHECK(penstate_update(&s, 60000, idle, 8000) == 1);
+}
+
+static void test_hover_idle_config(void)
+{
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    g.npens = 1;
+    g.pens[0].caps.tool_key = 0;
+    CHECK(hover_idle_ms() == HOVER_IDLE_NOTOOL_MS);
+    g.pens[0].caps.tool_key = 1;
+    CHECK(hover_idle_ms() == HOVER_IDLE_TOOL_MS);
+    g.cfg.hover_idle_ms = 2500;
+    CHECK(hover_idle_ms() == 2500);
+    g.cfg.hover_idle_ms = -1;
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+}
+
+/* The status file is what the Magisk Action button prints, and what a bug
+ * report is built from - so its contents are pinned down here. */
+static void test_status_file(void)
+{
+    char dir[] = "/tmp/palmguard_status_XXXXXX";
+    char path[256];
+    char buf[1024];
+
+    if (!mkdtemp(dir)) {
+        printf("mkdtemp failed\n");
+        exit(2);
+    }
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    snprintf(g.state_dir, sizeof g.state_dir, "%s", dir);
+    g.started = now_ms() - 5000;
+    g.pen_class = PENCLASS_EMR;
+    snprintf(g.class_why, sizeof g.class_why, "no bluetooth bond, no charger node");
+    snprintf(g.pens[0].name, sizeof g.pens[0].name, "sec_e-pen");
+    snprintf(g.pens[0].path, sizeof g.pens[0].path, "/dev/input/event4");
+    g.npens = 1;
+    snprintf(g.touch[0].name, sizeof g.touch[0].name, "fts_ts");
+    snprintf(g.touch[0].path, sizeof g.touch[0].path, "/dev/input/event11");
+    g.touch[0].grabbed = 1;
+    g.ntouch = 1;
+    g.bs.blocked = 1;
+    g.blocks = 3;
+    g.releases = 2;
+    g.swallowed = 42;
+
+    write_status();
+    snprintf(path, sizeof path, "%s/status", dir);
+    CHECK(read_file_text(path, buf, sizeof buf) == 0);
+    CHECK(strstr(buf, "version=1.1.0") != NULL);
+    CHECK(strstr(buf, "state=blocking") != NULL);
+    CHECK(strstr(buf, "pen_class=passive emr pen") != NULL);
+    CHECK(strstr(buf, "pen_device=sec_e-pen") != NULL);
+    CHECK(strstr(buf, "touch_devices=fts_ts (/dev/input/event11) [grabbed]") != NULL);
+    CHECK(strstr(buf, "swallowed_touch_events=42") != NULL);
+    CHECK(strstr(buf, "blocks=3") != NULL);
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+}
+
+/* Every event read from a grabbed node is a finger event that never reached
+ * the system; the counter is what proves the grab is doing its job. */
+static void test_swallow_counter(void)
+{
+    unsigned char rec[EV_REC_SIZE * 3];
+    int fds[2];
+
+    memset(rec, 0, sizeof rec);
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    if (pipe(fds) != 0) {
+        printf("pipe failed\n");
+        exit(2);
+    }
+    /* three complete records, then EOF from the closed write end */
+    CHECK(write(fds[1], rec, sizeof rec) == (ssize_t)sizeof rec);
+    close(fds[1]);
+    g.ntouch = 1;
+    g.touch[0].fd = fds[0];
+    g.touch[0].grabbed = 1;
+    g.swallowed = 0;
+    drain_touch_events();
+    CHECK(g.swallowed == 3);
+    drain_touch_events(); /* nothing left, must not hang or double count */
+    CHECK(g.swallowed == 3);
+    close(fds[0]);
+
+    /* an ungrabbed node must not be read at all */
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    if (pipe(fds) != 0) {
+        printf("pipe failed\n");
+        exit(2);
+    }
+    CHECK(write(fds[1], rec, sizeof rec) == (ssize_t)sizeof rec);
+    close(fds[1]);
+    g.ntouch = 1;
+    g.touch[0].fd = fds[0];
+    g.touch[0].grabbed = 0;
+    drain_touch_events();
+    CHECK(g.swallowed == 0);
+    close(fds[0]);
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+}
+
+/*
+ * End-to-end pass over update_state(): the same code the daemon runs, with
+ * fabricated device fds (dry run, so no ioctl is attempted). It has to decide
+ * "hover -> grab", count the finger events it swallows, and release again when
+ * the pen goes away - that is the whole module in one function.
+ */
+static void test_update_state_flow(void)
+{
+    char dir[] = "/tmp/palmguard_flow_XXXXXX";
+    char path[256];
+    char buf[1024];
+    unsigned char rec[EV_REC_SIZE * 2];
+    struct pevent e;
+    int touch_fds[2];
+    int pen_fds[2];
+
+    if (!mkdtemp(dir)) {
+        printf("mkdtemp failed\n");
+        exit(2);
+    }
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    g.dry_run = 1;
+    snprintf(g.state_dir, sizeof g.state_dir, "%s", dir);
+    g.root = "";
+    g.started = now_ms() - 1000;
+
+    if (pipe(pen_fds) != 0 || pipe(touch_fds) != 0) {
+        printf("pipe failed\n");
+        exit(2);
+    }
+    /* evdev nodes are opened O_NONBLOCK; a blocking pipe here would hang the
+       reader once the two records are consumed */
+    fcntl(touch_fds[0], F_SETFL, O_NONBLOCK);
+    fcntl(pen_fds[0], F_SETFL, O_NONBLOCK);
+    snprintf(g.pens[0].name, sizeof g.pens[0].name, "sec_e-pen");
+    snprintf(g.pens[0].path, sizeof g.pens[0].path, "/dev/input/event4");
+    g.pens[0].caps.tool_key = 1;
+    g.pens[0].fd = pen_fds[0];
+    g.npens = 1;
+    snprintf(g.touch[0].name, sizeof g.touch[0].name, "fts_ts");
+    snprintf(g.touch[0].path, sizeof g.touch[0].path, "/dev/input/event11");
+    g.touch[0].fd = touch_fds[0];
+    g.ntouch = 1;
+    penstate_init(&g.ps, now_ms(), ACTIVITY_IDLE_MS);
+    g.pen_ready = 1;
+    g.pen_class = PENCLASS_EMR;
+
+    /* pen hovers: block engages and the touch node is grabbed */
+    update_state();
+    CHECK(g.bs.blocked == 0);
+    e = ev_key(BTN_TOOL_PEN, 1);
+    penstate_feed(&g.ps, &e, now_ms());
+    update_state();
+    CHECK(g.bs.blocked == 1);
+    CHECK(g.touch[0].grabbed == 1);
+    CHECK(g.blocks == 1);
+
+    /* two fingers worth of events arrive on the grabbed node */
+    memset(rec, 0, sizeof rec);
+    CHECK(write(touch_fds[1], rec, sizeof rec) == (ssize_t)sizeof rec);
+    drain_touch_events();
+    CHECK(g.swallowed == 2);
+
+    /* the pen leaves and the hysteresis expires */
+    e = ev_key(BTN_TOOL_PEN, 0);
+    penstate_feed(&g.ps, &e, now_ms());
+    update_state();
+    CHECK(g.bs.blocked == 1); /* still inside release_ms */
+    sleep_ms(200);
+    update_state();
+    CHECK(g.bs.blocked == 0);
+    CHECK(g.touch[0].grabbed == 0);
+    CHECK(g.releases == 1);
+
+    /* and the status file followed along */
+    snprintf(path, sizeof path, "%s/status", dir);
+    CHECK(read_file_text(path, buf, sizeof buf) == 0);
+    CHECK(strstr(buf, "state=idle") != NULL);
+    CHECK(strstr(buf, "swallowed_touch_events=2") != NULL);
+    CHECK(strstr(buf, "blocks=1") != NULL);
+    CHECK(strstr(buf, "releases=1") != NULL);
+
+    close(pen_fds[0]);
+    close(pen_fds[1]);
+    close(touch_fds[0]);
+    close(touch_fds[1]);
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
 }
 
 static void test_penstate_stale(void)
@@ -410,9 +701,15 @@ int main(void)
     test_decode();
     test_config();
     test_classify();
+    test_classify_wide();
     test_penstate_tool_keys();
     test_penstate_activity_fallback();
     test_penstate_stale();
+    test_hover_idle_window();
+    test_hover_idle_config();
+    test_status_file();
+    test_swallow_counter();
+    test_update_state_flow();
     test_block_step();
     test_screen_state();
     test_pen_class();

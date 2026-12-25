@@ -41,7 +41,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PALMGUARD_VERSION "1.0.0"
+#define PALMGUARD_VERSION "1.1.0"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define LOG_QUIET 0
@@ -54,9 +54,15 @@
 #define DEFAULT_STATE_DIR "/data/adb/palmguard"
 #define LOG_MAX_BYTES (512 * 1024)
 
-/* "no digitiser activity for this long" fallback, for pens that never send
- * BTN_TOOL_PEN; see penstate_update() */
+/* Digitisers that report proximity with BTN_TOOL_PEN track the pen exactly, so
+ * only a short activity fallback is needed. Digitisers that never send tool
+ * keys (some Samsung kernels report hover only as ABS pressure/distance, and a
+ * pen held still can go completely silent while it is still in range) need a
+ * much longer window or the block would drop out mid-hover - which is exactly
+ * the failure this constant used to cause. */
 #define ACTIVITY_IDLE_MS 400
+#define HOVER_IDLE_TOOL_MS 400
+#define HOVER_IDLE_NOTOOL_MS 1500
 
 /* ------------------------------------------------------------------ *
  * evdev records
@@ -273,6 +279,7 @@ struct config {
     int enabled;
     char pen_type[8];     /* auto | emr | bt */
     int release_ms;       /* -1 = per pen class default */
+    int hover_idle_ms;    /* -1 = per digitiser default, silence before "pen gone" */
     int stale_release_ms; /* -1 = per pen class default, 0 = disabled */
     int watch_screen;
     int skip_while_docked;
@@ -287,6 +294,7 @@ static void cfg_defaults(struct config *c)
     c->enabled = 1;
     snprintf(c->pen_type, sizeof c->pen_type, "auto");
     c->release_ms = -1;
+    c->hover_idle_ms = -1;
     c->stale_release_ms = -1;
     c->watch_screen = 1;
     c->skip_while_docked = 1;
@@ -314,6 +322,10 @@ static int cfg_apply(struct config *c, const char *key, const char *value)
         c->release_ms = parse_int_or_auto(value);
         if (c->release_ms < 0)
             c->release_ms = -1;
+    } else if (!strcmp(key, "hover_idle_ms")) {
+        c->hover_idle_ms = parse_int_or_auto(value);
+        if (c->hover_idle_ms < 1)
+            c->hover_idle_ms = -1;
     } else if (!strcmp(key, "stale_release_ms")) {
         c->stale_release_ms = parse_int_or_auto(value);
         if (c->stale_release_ms < 0)
@@ -382,10 +394,17 @@ static void cfg_load(struct config *c, const char *path)
  * device classification
  * ------------------------------------------------------------------ */
 
+#define BIT_TEST(arr, bit) \
+    (((arr)[(bit) / (8 * sizeof(unsigned long))] >> ((bit) % (8 * sizeof(unsigned long)))) & 1UL)
+#define BIT_LONGS(n) ((n) / (8 * sizeof(unsigned long)) + 1)
+
 struct devcaps {
     unsigned stylus_keys : 1; /* BTN_STYLUS[2] / BTN_TOOL_PEN / BTN_TOOL_RUBBER */
     unsigned tool_key : 1;    /* BTN_TOOL_PEN or BTN_TOOL_RUBBER: reports proximity */
+    unsigned touch_key : 1;   /* BTN_TOUCH */
+    unsigned tilt : 1;        /* ABS_TILT_X or ABS_TILT_Y: only pens have these */
     unsigned mult_touch : 1;  /* ABS_MT_POSITION_X and _Y */
+    unsigned direct : 1;      /* INPUT_PROP_DIRECT: the panel itself */
     unsigned bluetooth : 1;   /* bus type BUS_BLUETOOTH */
 };
 
@@ -395,6 +414,7 @@ struct idev {
     char path[64];
     char name[96];
     struct devcaps caps;
+    unsigned long absb[BIT_LONGS(ABS_CNT)];
     int fd;
     int grabbed;
     int err_logged;
@@ -457,14 +477,20 @@ static enum devclass classify_dev(const struct config *cfg, const char *path, co
         return DEV_PEN;
     if (caps->stylus_keys)
         return DEV_PEN;
-    if (caps->mult_touch && !ignored_touch_name(name))
+    /* tilt axes are a pen-only property, so an oddly named digitiser node that
+     * reports no tool keys at all is still recognised as the pen - without
+     * this, such a node would land in DEV_OTHER and nothing would ever block */
+    if (caps->tilt && !caps->mult_touch)
+        return DEV_PEN;
+    /* everything that can deliver a finger: multitouch, or a direct-input panel
+     * that reports a single contact. Wide on purpose - a touch node that is not
+     * grabbed is a finger that still works. */
+    if (ignored_touch_name(name))
+        return DEV_OTHER;
+    if (caps->mult_touch || (caps->direct && caps->touch_key))
         return DEV_TOUCH;
     return DEV_OTHER;
 }
-
-#define BIT_TEST(arr, bit) \
-    (((arr)[(bit) / (8 * sizeof(unsigned long))] >> ((bit) % (8 * sizeof(unsigned long)))) & 1UL)
-#define BIT_LONGS(n) ((n) / (8 * sizeof(unsigned long)) + 1)
 
 static int dev_probe(const char *path, struct idev *out)
 {
@@ -472,6 +498,7 @@ static int dev_probe(const char *path, struct idev *out)
     unsigned long evb[BIT_LONGS(EV_CNT)];
     unsigned long keyb[BIT_LONGS(KEY_CNT)];
     unsigned long absb[BIT_LONGS(ABS_CNT)];
+    unsigned long propb[BIT_LONGS(INPUT_PROP_CNT)];
     struct input_id id;
 
     memset(out, 0, sizeof *out);
@@ -487,16 +514,23 @@ static int dev_probe(const char *path, struct idev *out)
     memset(evb, 0, sizeof evb);
     memset(keyb, 0, sizeof keyb);
     memset(absb, 0, sizeof absb);
+    memset(propb, 0, sizeof propb);
     ioctl(fd, EVIOCGBIT(0, sizeof evb), evb);
     ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keyb), keyb);
     ioctl(fd, EVIOCGBIT(EV_ABS, sizeof absb), absb);
+    ioctl(fd, EVIOCGPROP(sizeof propb), propb);
 
     out->caps.tool_key =
         (unsigned)(BIT_TEST(keyb, BTN_TOOL_PEN) || BIT_TEST(keyb, BTN_TOOL_RUBBER));
+    out->caps.touch_key = (unsigned)BIT_TEST(keyb, BTN_TOUCH);
+    out->caps.tilt =
+        (unsigned)(BIT_TEST(absb, ABS_TILT_X) || BIT_TEST(absb, ABS_TILT_Y));
     out->caps.stylus_keys = (unsigned)(out->caps.tool_key || BIT_TEST(keyb, BTN_STYLUS) ||
                                        BIT_TEST(keyb, BTN_STYLUS2));
+    out->caps.direct = (unsigned)BIT_TEST(propb, INPUT_PROP_DIRECT);
     out->caps.mult_touch =
         (unsigned)(BIT_TEST(absb, ABS_MT_POSITION_X) && BIT_TEST(absb, ABS_MT_POSITION_Y));
+    memcpy(out->absb, absb, sizeof absb);
     if (ioctl(fd, EVIOCGID, &id) == 0 && id.bustype == BUS_BLUETOOTH)
         out->caps.bluetooth = 1;
 
@@ -869,10 +903,19 @@ struct daemon {
     int64_t last_screen;
     int64_t last_dock;
     int screen_off;
+
+    char state_dir[192];
+    int64_t started;
+    int64_t last_status;
+    unsigned long blocks;
+    unsigned long releases;
+    unsigned long swallowed;
+    int trace_events;
 };
 
 static struct daemon g;
 static volatile sig_atomic_t g_stop;
+static int64_t g_trace_until;
 static char g_scan_err[96];
 
 static void on_signal(int sig)
@@ -1054,6 +1097,32 @@ static void scan_devices(void)
         apply_block(1); /* pick up devices that appeared while blocking */
 }
 
+/*
+ * A pen can already be in range (or on the glass) when the daemon starts, and
+ * then no new event arrives until it moves. Treat that as recent activity so
+ * the first decision is "in range" instead of "nothing is happening".
+ */
+static void seed_pen_state(struct idev *pen)
+{
+    unsigned long keyb[BIT_LONGS(KEY_CNT)];
+    struct input_absinfo ai;
+    int in_range = 0;
+
+    if (pen->fd < 0)
+        return;
+    memset(keyb, 0, sizeof keyb);
+    if (ioctl(pen->fd, EVIOCGKEY(sizeof keyb), keyb) == 0 &&
+        (BIT_TEST(keyb, BTN_TOOL_PEN) || BIT_TEST(keyb, BTN_TOOL_RUBBER) ||
+         BIT_TEST(keyb, BTN_TOUCH)))
+        in_range = 1;
+    if (ioctl(pen->fd, EVIOCGABS(ABS_PRESSURE), &ai) == 0 && ai.value > 0)
+        in_range = 1;
+    if (in_range) {
+        g.ps.last_event = now_ms();
+        log_msg(LOG_INFO, "pen is already in range at startup");
+    }
+}
+
 static void prepare_pen(void)
 {
     struct idev *pen;
@@ -1082,7 +1151,63 @@ static void prepare_pen(void)
             g.pen_class == PENCLASS_BT ? "Bluetooth / Air pen" : "passive EMR pen", g.class_why);
 
     penstate_init(&g.ps, now_ms(), ACTIVITY_IDLE_MS);
+    seed_pen_state(pen);
     g.pen_ready = 1;
+}
+
+static const char *key_name(uint16_t code)
+{
+    switch (code) {
+    case BTN_TOOL_PEN:
+        return "BTN_TOOL_PEN";
+    case BTN_TOOL_RUBBER:
+        return "BTN_TOOL_RUBBER";
+    case BTN_TOUCH:
+        return "BTN_TOUCH";
+    case BTN_STYLUS:
+        return "BTN_STYLUS";
+    case BTN_STYLUS2:
+        return "BTN_STYLUS2";
+    default:
+        return "key";
+    }
+}
+
+static const char *abs_name(uint16_t code)
+{
+    switch (code) {
+    case ABS_PRESSURE:
+        return "ABS_PRESSURE";
+    case ABS_DISTANCE:
+        return "ABS_DISTANCE";
+    case ABS_TILT_X:
+        return "ABS_TILT_X";
+    case ABS_TILT_Y:
+        return "ABS_TILT_Y";
+    case ABS_X:
+        return "ABS_X";
+    case ABS_Y:
+        return "ABS_Y";
+    default:
+        return "abs";
+    }
+}
+
+/* In trace mode (-t) every proximity-relevant pen event is logged, so a single
+ * run shows whether the digitiser says anything at all while the pen hovers. */
+static void trace_pen_event(const struct idev *pen, const struct pevent *ev)
+{
+    if (!g.trace_events || g.trace_events > 400)
+        return;
+    g.trace_events++;
+    if (ev->type == EV_KEY &&
+        (ev->code == BTN_TOOL_PEN || ev->code == BTN_TOOL_RUBBER || ev->code == BTN_TOUCH ||
+         ev->code == BTN_STYLUS || ev->code == BTN_STYLUS2))
+        log_msg(LOG_INFO, "trace %s: %s = %d", pen->name, key_name(ev->code), ev->value);
+    else if (ev->type == EV_ABS &&
+             (ev->code == ABS_PRESSURE || ev->code == ABS_DISTANCE || ev->code == ABS_TILT_X ||
+              ev->code == ABS_TILT_Y))
+        log_msg(LOG_INFO, "trace %s: %s = %d", pen->name, abs_name(ev->code), ev->value);
 }
 
 static void read_pen_events(void)
@@ -1118,10 +1243,118 @@ static void read_pen_events(void)
             }
             count = decode_events(buf, (size_t)n, evs, ARRAY_LEN(evs));
             now = now_ms();
-            for (j = 0; j < count; j++)
+            for (j = 0; j < count; j++) {
+                trace_pen_event(pen, &evs[j]);
                 penstate_feed(&g.ps, &evs[j], now);
+            }
         }
     }
+}
+
+/*
+ * While the block is engaged we are the only reader of those nodes, so fingers
+ * land in our buffer instead of Android's. Counting them is the proof that the
+ * grab is doing its job: "swallowed N" means N finger events never reached the
+ * system. Zero means either nobody touched the screen or the grab is not on.
+ */
+static void drain_touch_events(void)
+{
+    int i;
+
+    for (i = 0; i < g.ntouch; i++) {
+        struct idev *dev = &g.touch[i];
+
+        if (dev->fd < 0 || !dev->grabbed)
+            continue;
+        for (;;) {
+            unsigned char buf[EV_REC_SIZE * 64];
+            struct pevent evs[64];
+            ssize_t n;
+            int count, j;
+
+            n = read(dev->fd, buf, sizeof buf);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR)
+                    continue;
+                break;
+            }
+            count = decode_events(buf, (size_t)n, evs, ARRAY_LEN(evs));
+            g.swallowed += (unsigned long)count;
+            if (g.trace_events) {
+                for (j = 0; j < count; j++) {
+                    if (evs[j].type == EV_KEY && evs[j].code == BTN_TOUCH)
+                        log_msg(LOG_INFO, "trace %s: finger %s", dev->name,
+                                evs[j].value ? "down (suppressed)" : "up (suppressed)");
+                    else if (evs[j].type == EV_ABS && evs[j].code == ABS_MT_TRACKING_ID &&
+                             evs[j].value >= 0)
+                        log_msg(LOG_INFO, "trace %s: contact id %d (suppressed)", dev->name,
+                                evs[j].value);
+                }
+            }
+        }
+    }
+}
+
+static int hover_idle_ms(void);
+
+/* What the Action button shows. Rewritten atomically (tmp + rename). */
+static void write_status(void)
+{
+    char path[256];
+    char tmp[264];
+    char touch[768];
+    size_t used = 0;
+    FILE *fp;
+    int i;
+
+    if (!g.state_dir[0])
+        return;
+    snprintf(path, sizeof path, "%s/status", g.state_dir);
+    snprintf(tmp, sizeof tmp, "%s/.status.tmp", g.state_dir);
+
+    touch[0] = '\0';
+    for (i = 0; i < g.ntouch && used + 8 < sizeof touch; i++) {
+        int n = snprintf(touch + used, sizeof touch - used, "%s%s (%s)%s", i ? ", " : "",
+                         g.touch[i].name, g.touch[i].path,
+                         g.touch[i].grabbed ? " [grabbed]" : "");
+
+        if (n < 0 || (size_t)n >= sizeof touch - used)
+            break;
+        used += (size_t)n;
+    }
+
+    fp = fopen(tmp, "w");
+    if (!fp)
+        return;
+    fprintf(fp, "version=%s\n", PALMGUARD_VERSION);
+    fprintf(fp, "pid=%ld\n", (long)getpid());
+    fprintf(fp, "uptime_s=%ld\n", (long)((now_ms() - g.started) / 1000));
+    fprintf(fp, "state=%s\n", g.bs.blocked ? "blocking" : "idle");
+    fprintf(fp, "pen_class=%s\n",
+            g.pen_class == PENCLASS_BT ? "bluetooth / air pen" : "passive emr pen");
+    fprintf(fp, "pen_class_reason=%s\n", g.class_why);
+    fprintf(fp, "pen_device=%s\n", g.npens > 0 ? g.pens[0].name : "(none found)");
+    fprintf(fp, "pen_path=%s\n", g.npens > 0 ? g.pens[0].path : "-");
+    fprintf(fp, "pen_reports_tool_keys=%d\n", g.npens > 0 ? (int)g.pens[0].caps.tool_key : 0);
+    fprintf(fp, "hover_idle_ms=%d\n", hover_idle_ms());
+    fprintf(fp, "touch_count=%d\n", g.ntouch);
+    fprintf(fp, "touch_devices=%s\n", touch[0] ? touch : "(none found)");
+    fprintf(fp, "blocks=%lu\n", g.blocks);
+    fprintf(fp, "releases=%lu\n", g.releases);
+    fprintf(fp, "swallowed_touch_events=%lu\n", g.swallowed);
+    fclose(fp);
+    rename(tmp, path);
+}
+
+static int hover_idle_ms(void)
+{
+    if (g.cfg.hover_idle_ms > 0)
+        return g.cfg.hover_idle_ms;
+    /* a digitiser that reports proximity itself needs no long fallback; one
+     * that stays quiet while the pen is held still needs a generous window */
+    if (g.npens > 0 && g.pens[0].caps.tool_key)
+        return HOVER_IDLE_TOOL_MS;
+    return HOVER_IDLE_NOTOOL_MS;
 }
 
 static void update_state(void)
@@ -1145,7 +1378,7 @@ static void update_state(void)
     stale_ms = g.cfg.stale_release_ms >= 0 ? g.cfg.stale_release_ms
                                            : (g.pen_class == PENCLASS_BT ? 12000 : 8000);
     release_ms = g.cfg.release_ms >= 0 ? g.cfg.release_ms : (g.pen_class == PENCLASS_BT ? 300 : 120);
-    near = penstate_update(&g.ps, now, ACTIVITY_IDLE_MS, stale_ms);
+    near = penstate_update(&g.ps, now, hover_idle_ms(), stale_ms);
 
     /* a docked, charging battery pen must never be able to lock touch out */
     if (near && g.pen_class == PENCLASS_BT && g.cfg.skip_while_docked) {
@@ -1171,11 +1404,22 @@ static void update_state(void)
 
     action = block_step(&g.bs, near, g.ps.transition, now, release_ms);
     if (action == BLOCK_GRAB) {
+        unsigned long before = g.swallowed;
+
         apply_block(1);
-        log_msg(LOG_INFO, "pen hovering -> touch input blocked");
+        g.blocks++;
+        log_msg(LOG_INFO, "pen hovering -> touch input blocked (%d touch node%s grabbed)",
+                g.ntouch, g.ntouch == 1 ? "" : "s");
+        if (g.ntouch == 0)
+            log_msg(LOG_INFO, "warning: no touch device found to block - run 'palmguard -d'");
+        (void)before;
+        write_status();
     } else if (action == BLOCK_RELEASE) {
         apply_block(0);
-        log_msg(LOG_INFO, "pen away -> touch input restored");
+        g.releases++;
+        log_msg(LOG_INFO, "pen away -> touch input restored (%lu touch events swallowed)",
+                g.swallowed);
+        write_status();
     }
 }
 
@@ -1191,12 +1435,63 @@ static const char *class_name(enum devclass c)
     }
 }
 
+static void axes_str(const unsigned long *absb, char *out, size_t len)
+{
+    static const struct {
+        int code;
+        const char *name;
+    } interesting[] = {
+        { ABS_X, "x" },           { ABS_Y, "y" },
+        { ABS_PRESSURE, "pressure" }, { ABS_DISTANCE, "distance" },
+        { ABS_TILT_X, "tilt_x" }, { ABS_TILT_Y, "tilt_y" },
+        { ABS_MT_POSITION_X, "mt_x" }, { ABS_MT_POSITION_Y, "mt_y" },
+        { ABS_MT_PRESSURE, "mt_pressure" }, { ABS_MT_TRACKING_ID, "mt_id" },
+    };
+    size_t used = 0;
+    size_t i;
+
+    out[0] = '\0';
+    for (i = 0; i < ARRAY_LEN(interesting) && used + 2 < len; i++) {
+        int n;
+
+        if (!BIT_TEST(absb, interesting[i].code))
+            continue;
+        n = snprintf(out + used, len - used, "%s%s", used ? "," : "", interesting[i].name);
+        if (n < 0 || (size_t)n >= len - used)
+            break;
+        used += (size_t)n;
+    }
+    if (!used)
+        snprintf(out, len, "-");
+}
+
+static const char *grab_test(const char *path)
+{
+    static char msg[128];
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+    if (fd < 0) {
+        snprintf(msg, sizeof msg, "open failed: %s", strerror(errno));
+        return msg;
+    }
+    if (ioctl(fd, EVIOCGRAB, (void *)1) < 0) {
+        snprintf(msg, sizeof msg, "GRAB FAILED: %s%s", strerror(errno),
+                 errno == EBUSY ? " (already grabbed - that is palmguard itself when it runs)"
+                                : "");
+    } else {
+        ioctl(fd, EVIOCGRAB, (void *)0);
+        snprintf(msg, sizeof msg, "grab ok");
+    }
+    close(fd);
+    return msg;
+}
+
 static void dump_devices(void)
 {
     DIR *dir;
     struct dirent *de;
 
-    printf("input devices:\n");
+    printf("input devices (/dev/input):\n");
     dir = opendir("/dev/input");
     if (!dir) {
         printf("  cannot open /dev/input: %s\n", strerror(errno));
@@ -1204,16 +1499,24 @@ static void dump_devices(void)
     }
     while ((de = readdir(dir))) {
         char path[64];
+        char axes[160];
         struct idev probe;
+        enum devclass cls;
 
         if (strncmp(de->d_name, "event", 5) != 0)
             continue;
         snprintf(path, sizeof path, "/dev/input/%s", de->d_name);
-        if (dev_probe(path, &probe) < 0)
+        if (dev_probe(path, &probe) < 0) {
+            printf("  %-20s unreadable: %s\n", path, strerror(errno));
             continue;
-        printf("  %-20s %-26s %-5s%s%s\n", path, probe.name,
-               class_name(classify_dev(&g.cfg, probe.path, probe.name, &probe.caps)),
-               probe.caps.tool_key ? " tool" : "", probe.caps.bluetooth ? " bluetooth" : "");
+        }
+        cls = classify_dev(&g.cfg, probe.path, probe.name, &probe.caps);
+        axes_str(probe.absb, axes, sizeof axes);
+        printf("  %-20s %-24s %-5s%s%s%s%s  axes=%s\n", path, probe.name, class_name(cls),
+               probe.caps.tool_key ? " tool" : "", probe.caps.touch_key ? " btn_touch" : "",
+               probe.caps.mult_touch ? " mt" : "", probe.caps.direct ? " direct" : "", axes);
+        if (cls != DEV_OTHER)
+            printf("  %-20s   -> %s\n", "", grab_test(path));
     }
     closedir(dir);
 }
@@ -1226,11 +1529,22 @@ static void usage(FILE *out)
             "usage: palmguard [options]\n"
             "  -c FILE   configuration file (default " DEFAULT_STATE_DIR "/config.conf)\n"
             "  -s DIR    state directory (default " DEFAULT_STATE_DIR ")\n"
-            "  -d        dump detected input devices and exit\n"
+            "  -d        dump input devices, classification and grab test, then exit\n"
+            "  -t SECS   trace: run for SECS seconds, logging every decision and\n"
+            "            every pen event; hover the pen and tap the screen with a\n"
+            "            finger while it runs, then read the summary\n"
             "  -n        dry run: log decisions, never grab\n"
             "  -v        also log to stderr\n"
             "  -h        this help\n",
             PALMGUARD_VERSION);
+}
+
+static void maybe_write_status(int64_t now)
+{
+    if (g.state_dir[0] && now - g.last_status >= 2000) {
+        g.last_status = now;
+        write_status();
+    }
 }
 
 static int write_pidfile(const char *path)
@@ -1255,13 +1569,14 @@ int main(int argc, char **argv)
     char pid_path[256];
     const char *conf_opt = NULL;
     int dump = 0;
+    int trace_secs = 0;
     int opt;
 
     g.root = "";
     g_log_level = LOG_QUIET; /* stay quiet until the config is read */
     cfg_defaults(&g.cfg);
 
-    while ((opt = getopt(argc, argv, "c:s:dnvh")) != -1) {
+    while ((opt = getopt(argc, argv, "c:s:dt:nvh")) != -1) {
         switch (opt) {
         case 'c':
             conf_opt = optarg;
@@ -1271,6 +1586,11 @@ int main(int argc, char **argv)
             break;
         case 'd':
             dump = 1;
+            break;
+        case 't':
+            trace_secs = (int)strtol(optarg, NULL, 10);
+            if (trace_secs <= 0)
+                trace_secs = 10;
             break;
         case 'n':
             g.dry_run = 1;
@@ -1294,8 +1614,33 @@ int main(int argc, char **argv)
 
     cfg_load(&g.cfg, conf_path);
     g_log_level = g.cfg.log_level;
+    snprintf(g.state_dir, sizeof g.state_dir, "%s", state_dir);
+
+    if (trace_secs) {
+        g.cfg.log_level = LOG_DEBUG;
+        g_log_level = LOG_DEBUG;
+        g_log_echo = 1;
+        g.trace_events = 1;
+    }
 
     if (dump) {
+        printf("palmguard %s\n", PALMGUARD_VERSION);
+        printf("config: %s (enabled=%d, pen_type=%s, hover_idle_ms=%d, log_level=%d)\n", conf_path,
+               g.cfg.enabled, g.cfg.pen_type, g.cfg.hover_idle_ms, g.cfg.log_level);
+        snprintf(pid_path, sizeof pid_path, "%s/palmguard.pid", state_dir);
+        {
+            char buf[32];
+            const char *running = "no (no pid file)";
+
+            if (read_file_text(pid_path, buf, sizeof buf) == 0) {
+                long pid = strtol(buf, NULL, 10);
+
+                running = (pid > 0 && kill((pid_t)pid, 0) == 0) ? "yes" : "stale pid file";
+                printf("daemon: %s (pid %ld)\n", running, pid);
+            } else {
+                printf("daemon: %s\n", running);
+            }
+        }
         scan_devices();
         dump_devices();
         if (g.npens > 0) {
@@ -1310,7 +1655,7 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if (!g.cfg.enabled) {
+    if (!g.cfg.enabled && !trace_secs) {
         fprintf(stderr, "palmguard: disabled in %s\n", conf_path);
         return 0;
     }
@@ -1326,16 +1671,29 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGHUP, SIG_IGN);
 
-    log_msg(LOG_INFO, "starting (version %s, dry-run %s)", PALMGUARD_VERSION, g.dry_run ? "yes" : "no");
+    log_msg(LOG_INFO, "starting (version %s, dry-run %s, hover idle %d ms)", PALMGUARD_VERSION,
+            g.dry_run ? "yes" : "no", hover_idle_ms());
     write_pidfile(pid_path);
+    g.started = now_ms();
+    g.last_status = g.started;
+    write_status();
+
+    if (trace_secs) {
+        g_trace_until = now_ms() + (int64_t)trace_secs * 1000;
+        dump_devices();
+        log_msg(LOG_INFO, "tracing for %d s: hover the pen and tap the screen with a finger",
+                trace_secs);
+    }
 
     while (!g_stop) {
         int64_t now = now_ms();
-        struct pollfd pfds[MAX_PENS];
+        struct pollfd pfds[MAX_PENS + MAX_TOUCH];
         int timeout = 200;
         int nfds = 0;
         int i;
 
+        if (g_trace_until && now >= g_trace_until)
+            break;
         if (now - g.last_scan >= 1000) {
             g.last_scan = now;
             scan_devices();
@@ -1350,9 +1708,25 @@ int main(int argc, char **argv)
             pfds[nfds].revents = 0;
             nfds++;
         }
+        /* while blocking, the grabbed touch nodes are ours to read: poll them so
+         * the swallowed finger events can be counted */
+        if (g.bs.blocked) {
+            for (i = 0; i < g.ntouch; i++) {
+                if (g.touch[i].fd < 0 || !g.touch[i].grabbed)
+                    continue;
+                pfds[nfds].fd = g.touch[i].fd;
+                pfds[nfds].events = POLLIN;
+                pfds[nfds].revents = 0;
+                nfds++;
+            }
+        }
         if (nfds == 0) {
             update_state();
-            sleep_ms(200);
+            if (g.bs.blocked)
+                sleep_ms(200);
+            else
+                sleep_ms(200);
+            maybe_write_status(now_ms());
             continue;
         }
 
@@ -1365,14 +1739,19 @@ int main(int argc, char **argv)
                 timeout = (int)left;
         }
 
-        if (poll(pfds, (nfds_t)nfds, timeout) > 0)
+        if (poll(pfds, (nfds_t)nfds, timeout) > 0) {
             read_pen_events();
+            drain_touch_events();
+        }
 
         update_state();
+        maybe_write_status(now_ms());
     }
 
-    log_msg(LOG_INFO, "stopping, releasing input devices");
+    log_msg(LOG_INFO, "stopping, releasing input devices (%lu block(s), %lu touch event(s) swallowed)",
+            g.blocks, g.swallowed);
     apply_block(0);
+    write_status();
     {
         int i;
 
@@ -1382,6 +1761,22 @@ int main(int argc, char **argv)
             dev_close(&g.pens[i]);
     }
     unlink(pid_path);
+    if (trace_secs) {
+        printf("\nsummary: %lu block(s), %lu release(s), %lu touch event(s) swallowed\n", g.blocks,
+               g.releases, g.swallowed);
+        printf("         pen device: %s, touch device(s): %d\n",
+               g.npens > 0 ? g.pens[0].name : "(none found)", g.ntouch);
+        if (g.blocks == 0)
+            printf("         no block happened: the pen never reported being in range.\n"
+                   "         report this together with the trace lines above.\n");
+        else if (g.swallowed == 0)
+            printf("         the block engaged but no finger event was seen on the grabbed\n"
+                   "         node(s) - if fingers still worked, they are arriving on a\n"
+                   "         node that is not in the list above. report this.\n");
+        else
+            printf("         the block engaged and swallowed finger events: touch input\n"
+                   "         was really taken away from the system.\n");
+    }
     return 0;
 }
 
