@@ -362,6 +362,13 @@ the hover state machine, release timing, screen-state and pen-type detection
 
 ## Releases and CI
 
+> `ci/build.yml` is the canonical copy of the workflow. GitHub does not let an
+> automated agent push files under `.github/workflows/`, so that file is pasted
+> into the editor by hand - and a hand paste can interleave the old and new
+> content, which shows up as *"This run likely failed because of a workflow file
+> issue"*. If the two differ, `ci/build.yml` is the correct one: replace the whole
+> file with it rather than editing in place.
+
 `.github/workflows/build.yml` runs on every push and pull request:
 
 1. `zig` is installed from its pinned PyPI wheel (self-contained, no third-party
@@ -371,7 +378,10 @@ the hover state machine, release timing, screen-state and pen-type detection
 3. `./build.sh` cross compiles both ABIs and packs the module zip;
 4. the artifacts are checked: static ELF, correct machine type, no dynamic
    loader, and a zip that contains every module file with the exec bits set;
-5. the zip is uploaded as a build artifact (30 days).
+5. the zip is uploaded as a build artifact (30 days);
+6. the app job builds `manager/` into `opensung-manager.apk`, aligns and signs it,
+   and the package job folds it into the module as `app/opensung-manager.apk` -
+   so the single zip you flash also installs the app.
 
 ### Publishing a release
 
