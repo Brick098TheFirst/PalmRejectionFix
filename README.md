@@ -48,17 +48,19 @@ su -c 'tail -f /data/adb/palmguard/palmguard.log'
 su -c '/data/adb/modules/palmrejectionfix/bin/arm64-v8a/palmguard -n -v'
 ```
 
-On a healthy T733 you should see:
+On a healthy T733 the dump looks like this (`PEN` is watched for hover, `TOUCH`
+is what gets grabbed; the pen node itself is never grabbed):
 
 ```
-pen device: sec_e-pen (/dev/input/event4)
-touch device: fts_ts (/dev/input/event11)
+input devices:
+  /dev/input/event4   sec_e-pen                  PEN   tool
+  /dev/input/event11  fts_ts                     TOUCH
 pen class: passive EMR pen (no Bluetooth S Pen and no pen battery node found)
 ```
 
-Hover the pen and both log lines `pen hovering -> touch input blocked` /
-`pen away -> touch input restored` should alternate as you move the pen in and
-out of range.
+Then hover the pen: the log alternates `pen hovering -> touch input blocked` /
+`pen away -> touch input restored` as you move the pen in and out of range, and
+finger taps do nothing while the pen is in range.
 
 ## Configuration
 
