@@ -169,6 +169,7 @@ bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
 instead of being placed at a raw `y` that could land under the navigation bar.
 
 ### Pen cursor
+
 On Android 12+ the stylus hover dot is **not** something an app draws: inputflinger
 paints it itself, from the framework's `Pointer` style. `PointerChoreographer` is
 explicit about when:
@@ -180,28 +181,35 @@ pc.updatePointerIcon(mShowTouchesEnabled ? PointerIconStyle::TYPE_SPOT_HOVER
 
 So the dot exists only while *Show touches* is on, and its shape is a framework
 resource. An app-painted cursor cannot compete with that: it lags behind the pen,
-costs battery, and disappears when the pen is held still (an evdev device that is
-not moving emits nothing). That is exactly why the earlier attempt showed nothing.
+costs battery, and disappears when the pen is held still (an evdev device that is not
+moving emits nothing).
 
-The module therefore does what SPenCursorOverlay does, which is what actually works
-on this ROM family:
+The module therefore does what SPenCursorOverlay does - the approach that works on
+this ROM family:
 
 * **The pen is declared a touchscreen.** `system/usr/idc/<pen device>.idc` sets
-  `touch.deviceType = touchScreen`. As an external pointer the ROM paints the
-  desktop arrow instead; as a stylus it gets the hover dot. The installer reads the
-  device names out of `/proc/bus/input/devices`, so nothing is hardcoded.
-* **Show touches is switched on** at install time, because the dot is gated on it.
-* **The framework drawables are replaced** by a tiny resource overlay on the
-  `android` package: `pointer_spot_hover` becomes the chosen cursor, and
-  `pointer_spot_touch` becomes transparent so the flag never paints a dot for a
-  finger. Each overlay ships one bitmap per density bucket, so the cursor is the
-  same physical size on any panel, with the hotspot exactly on its centre.
+  `touch.deviceType = touchScreen`. As an external pointer the ROM paints the desktop
+  arrow instead; as a stylus it gets the hover dot. The installer reads the device
+  names out of `/proc/bus/input/devices`, so nothing is hardcoded.
+* **Show touches is switched on**, because the dot is gated on it.
+* **The framework drawables are replaced** by a resource overlay on the `android`
+  package: `pointer_spot_hover` becomes the chosen cursor and `pointer_spot_touch`
+  becomes transparent, so the flag never paints a dot for a finger. Each theme ships
+  one bitmap per density bucket, so the cursor is the same physical size on any panel,
+  with the hotspot exactly on its centre.
 
-Five shapes (dot, ring, crosshair, cross, square) in three sizes (10, 14, 20 dp) are
-built by `tools/make_cursors.py` and compiled by `ci/cursors.sh`. They travel inside
-the module, are unpacked to `system/overlay/` while flashing, and are switched from
-**Pen → Cursor**; the visible change needs the UI restarted, because `PointerIcon`
-caches the system icons in `system_server` (there is a button for exactly that).
+Two details decide whether that overlay works at all, and both are easy to get wrong:
+it must be **static** (`android:isStatic="true"`), and it must live in
+**`/system/product/overlay`**. An overlay that targets `android` on a read-only
+partition is immutable, so the overlay manager will never enable a non-static one at
+runtime - `cmd overlay` cannot switch these.
+
+So: five shapes (dot, ring, crosshair, cross, square) in three sizes (10, 14, 20 dp)
+are built by `tools/make_cursors.py` and compiled by `ci/cursors.sh`. All fifteen
+travel inside the module in `cursor/`, and the installer copies one into
+`system/product/overlay/OpensungCursor.apk`. Changing it in **Pen → Cursor** swaps
+that file, and the new shape appears **after a reboot** - which the app offers,
+because a static overlay is applied while the framework starts.
 
 ### Pen button
 The button is one evdev key, and which key depends on the pen: `BTN_STYLUS` on most
@@ -259,38 +267,6 @@ Four icon-only destinations at the bottom, Material Symbols throughout:
 The theme follows the system by default and can be forced either way; both palettes
 come from the same dynamic-colour seed on Android 12+, so it is a real light and dark
 app rather than an inverted one.
-
-## Opensung Notes
-
-The same APK also installs **Opensung Notes** - a second `MAIN`/`LAUNCHER` activity,
-so it has its own icon, its own window and its own task while the module still
-installs one APK (a second APK would need a second install path, a second signature
-and a second thing to break). It is laid out like Samsung Notes in Material 3:
-title, undo/redo and the overflow menu at the top; pen, highlighter, eraser, lasso,
-text, maths and page controls along the bottom.
-
-| Feature | State |
-| --- | --- |
-| Ink with real pen pressure | every sample keeps its pressure, so strokes taper |
-| Highlighter, eraser | yes |
-| Lasso select + delete | select strokes inside a dragged box, delete them together |
-| Undo / redo | 60 steps, per page |
-| Pages | add, duplicate, delete; A4, Letter, Square and 16:10 |
-| Templates | blank, ruled, grid, dotted |
-| Text boxes | add and delete |
-| Maths solver | expressions with per-step working, equations solved for the unknown; the answer can be inserted into the page |
-| Open a PDF as a note | every page rendered by the framework's `PdfRenderer` and stored inside the note as the page background, so the note keeps working even if the original file moves |
-| Storage | `/data/adb/opensung/notes`, one JSON per note plus an index, so notes survive the module reinstalling the app |
-
-The maths solver is a real parser and evaluator - implicit multiplication (`2x`,
-`3(x+1)`), functions (`sqrt`, `abs`, `sin`, `cos`, `tan`, `log`, `ln`, `exp`,
-`floor`, `ceil`, `round`), constants `pi` and `e` - with the result of every
-operation listed for arithmetic, an exact solution for anything linear, and bisection
-for the rest. No network, no ML, and it says so when it cannot solve something.
-
-Not there yet, and next: handwriting recognition (search a note by what is written),
-moving lasso selections, shapes and a straight-line/ruler tool, audio recording
-attached to a page, and export to PDF or PNG with root.
 
 ### The hover channel
 
@@ -506,15 +482,17 @@ ten seconds after the pen leaves the screen. So work down this list:
    app with a 1.3.0 module never receives a hover, so flash the 2.0.0 zip as well.
 
 ### The pen cursor does not show
-1. **Settings → Status**: `show_touches` must be `1`, the pen input files must be
-   listed, and a cursor overlay must be enabled. The Action report prints the same
-   three lines.
-2. No pen input files means the ROM still sees the pen as a mouse (desktop arrow):
-   flash the module again so `customize.sh` can write them.
-3. `0 installed` next to *Cursor overlays* means the build had no Android SDK when
-   it was packed - flash a CI build.
-4. Changed the shape and nothing happened: the UI has to restart
-   (**Pen → Restart the UI**), because the pointer icons are cached in `system_server`.
+
+**Settings → Status** answers all of this without a terminal; the Action report prints
+the same lines.
+
+1. **Pen input files** must be listed. `missing` means the ROM still sees the pen as a
+   mouse, so there is no stylus to draw a dot for: flash the module again.
+2. **Pen cursor** must show themes. `no themes in this build` means the build had no
+   Android SDK when it was packed - flash a CI build.
+3. **Show touches** must be on (the app has a switch for it).
+4. If you just changed the shape, **reboot**: a static overlay is only read while the
+   framework starts.
 
 ### The pen button does nothing
 

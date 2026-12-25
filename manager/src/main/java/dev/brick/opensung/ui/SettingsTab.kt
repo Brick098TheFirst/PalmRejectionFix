@@ -19,7 +19,7 @@ fun SettingsTab(
     state: ManagerState,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
-    onRestartUi: () -> Unit,
+    onReboot: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -36,11 +36,13 @@ fun SettingsTab(
                 onChange = onShowTouches,
                 detail = "The pen dot uses it. Finger dots are hidden by the overlay.",
             )
-            NavRow(
-                title = "Restart the UI",
-                icon = painterResource(R.drawable.ic_restart),
-                onClick = onRestartUi,
-            )
+            if (state.cursorPending) {
+                NavRow(
+                    title = "Reboot to apply the cursor",
+                    icon = painterResource(R.drawable.ic_restart),
+                    onClick = onReboot,
+                )
+            }
         }
 
         SectionCard(title = "Status") {
@@ -48,12 +50,18 @@ fun SettingsTab(
             StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")
             StatusRow("Pen type", state.penClass())
             StatusRow("Pen button", state.penButton())
+            StatusRow("Pen input files", if (state.penFiles > 0) "${state.penFiles} installed" else "missing - flash the module")
             StatusRow("Root", state.rootState.name.lowercase())
             StatusRow("Overlay permission", if (state.canDraw) "granted" else "missing")
             StatusRow(
-                "Cursor overlays",
-                if (state.cursorInstalled == 0) "none installed" else "${state.cursorInstalled} installed",
+                "Pen cursor",
+                if (state.cursorThemes == 0) {
+                    "no themes in this build"
+                } else {
+                    "${state.cursorThemes} themes, using ${state.cursorChoice ?: "default"}"
+                },
             )
+            StatusRow("App", state.appVersion)
             NavRow(title = "Refresh", onClick = onRefresh)
         }
 

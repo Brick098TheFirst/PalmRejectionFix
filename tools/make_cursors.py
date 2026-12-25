@@ -139,17 +139,26 @@ def render(shape: str, px: int, scale: float = 1.0) -> bytes:
 
 # --- overlay apk sources ----------------------------------------------------
 
+# One package name for every theme: the overlays are alternatives and only one is
+# ever installed, so they must not collide in the overlay manager.
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="{package}"
+    package="opensung.cursor"
     android:versionCode="1"
     android:versionName="1.0">
     <uses-sdk android:minSdkVersion="29" />
-    <!-- a resource overlay on the framework, nothing else: no code, no permissions -->
+    <!--
+      A static resource overlay on the framework, nothing else: no code, no permissions.
+
+      isStatic matters: an overlay in a read-only partition that targets `android` is
+      immutable, so the overlay manager will never enable a non-static one at runtime.
+      The installer places exactly one of these in /system/product/overlay, and it is
+      applied while the framework starts.
+    -->
     <overlay
         android:targetPackage="android"
-        android:priority="1"
-        android:isStatic="false" />
+        android:priority="99"
+        android:isStatic="true" />
     <application android:hasCode="false" />
 </manifest>
 """
@@ -168,8 +177,9 @@ POINTER_ICON = """<?xml version="1.0" encoding="utf-8"?>
 TRANSPARENT_PX = 4
 
 
-def package_name(shape: str, size: str) -> str:
-    return f"opensung.cursor.{shape}.{size}"
+def apk_name(shape: str, size: str) -> str:
+    """File name of one theme: the installer copies the chosen one into place."""
+    return f"OpensungCursor-{shape}-{size}.apk"
 
 
 def build_sources() -> list[Path]:
@@ -182,11 +192,11 @@ def build_sources() -> list[Path]:
     made: list[Path] = []
     for shape in SHAPES:
         for size, size_dp in SIZES.items():
-            name = package_name(shape, size)
+            name = apk_name(shape, size)
             root = OUT / name
             res = root / "res"
             res.mkdir(parents=True)
-            (root / "AndroidManifest.xml").write_text(MANIFEST.format(package=name))
+            (root / "AndroidManifest.xml").write_text(MANIFEST)
             (res / "drawable").mkdir()
             (res / "drawable" / "pointer_spot_hover_icon.xml").write_text(
                 POINTER_ICON.format(hotspot=size_dp / 2)

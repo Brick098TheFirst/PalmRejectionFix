@@ -67,6 +67,15 @@ if ! sh ci/cursors.sh; then
 fi
 CURSOR_APKS=$(ls build/cursor-apks/*.apk 2>/dev/null | wc -l | tr -d ' ')
 
+# A build without the cursor overlays installs a manager whose only pen cursor is the
+# system one, which is exactly the failure this whole change is about - so in CI that
+# is an error, not a warning. It has happened before: the overlay directories were
+# renamed and the build loop kept matching the old glob, silently producing none.
+if [ -n "${CI:-}" ] && [ "$CURSOR_APKS" -eq 0 ]; then
+    echo "::error::the build produced no pen cursor overlays - check ci/cursors.sh"
+    exit 1
+fi
+
 echo "==> packing ${ZIP}"
 rm -f "$ZIP"
 
@@ -115,10 +124,11 @@ lines = [
     "#",
     "# A resource overlay has to be a compiled APK and nothing on the device can",
     "# compile one, so the build carries them here as base64 and this unpacks them",
-    "# into system/overlay/ - a path the overlay manager scans at boot, because only",
-    "# preinstalled overlays may replace framework resources.",
+    "# into $MODPATH/cursor; customize.sh installs the chosen one as a static",
+    "# overlay in system/product/overlay, because only a preinstalled static",
+    "# overlay may replace framework resources.",
     "unpack_cursors() {",
-    '    DIR="$MODPATH/system/overlay"',
+    '    DIR="$MODPATH/cursor"',
     '    mkdir -p "$DIR" || return 1',
     '    command -v base64 >/dev/null 2>&1 || return 1',
     '    cd "$DIR" || return 1',
@@ -133,7 +143,8 @@ lines += [
     "    return 0",
     "}",
     "if unpack_cursors; then",
-    '    ui_print "- %d pen cursor shapes installed"' % len(apks),
+    '    ui_print "- %d pen cursor shapes unpacked"' % len(apks),
+    "    install_cursor_active",
     "else",
     '    ui_print "! no pen cursor shapes: the dot will be the stock AOSP one"',
     "fi",
@@ -143,6 +154,15 @@ print("    cursors: %d overlays embedded in customize.sh" % len(apks))
 PYEMBED
 else
     echo "    cursors: none (no Android SDK here; CI embeds them)"
+fi
+
+# The release job repacks a fixed file list from the artifacts, and customize.sh is
+# on that list, so in CI the payload has to live in the tracked file itself or
+# releases would ship without the cursor themes. The runner's tree is disposable;
+# locally the tree stays clean.
+if [ -n "${CI:-}" ] && [ -f build/cursor-apks/../stage/customize.sh ]; then
+    cp -f "$STAGE/customize.sh" customize.sh
+    echo "    customize.sh updated in the working tree (CI: releases repack from it)"
 fi
 
 MEMBERS="module.prop service.sh action.sh uninstall.sh customize.sh config bin"
@@ -177,3 +197,17 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
 PYZIP
 fi
 echo "    $(wc -c < "$ZIP") bytes: $(ls -l "$ZIP" | tr -s ' ' | cut -d' ' -f9)"
+
+# What ships is what the zip holds, not what the staging directory held, so the check
+# runs on the packed file: every embedded cursor overlay must decode back to a static
+# APK, and the installer must still write it to system/product/overlay.
+VERIFY_OUT=$(python3 tools/verify_zip.py "$ZIP" "$CURSOR_APKS" 2>&1) || {
+    printf '%s\n' "$VERIFY_OUT"
+    rm -f "$ZIP"
+    # the reason has to reach the run annotations: runner logs are not always
+    # downloadable, and "verification failed" alone does not say what to fix
+    REASON=$(printf '%s\n' "$VERIFY_OUT" | tr '\n' ' ' | cut -c1-600)
+    echo "::error::the packed module failed verification: $REASON"
+    exit 1
+}
+printf '%s\n' "$VERIFY_OUT"

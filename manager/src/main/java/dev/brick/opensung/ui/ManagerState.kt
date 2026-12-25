@@ -13,9 +13,15 @@ data class ManagerState(
     val canDraw: Boolean = false,
     val rootState: RootState = RootState.Unknown,
     val serviceRunning: Boolean = false,
-    val cursorEnabled: String? = null,
-    val cursorInstalled: Int = 0,
+    /** themes the module shipped and the one chosen in the store */
+    val cursorChoice: String? = null,
+    val cursorThemes: Int = 0,
+    /** a theme was changed after the last boot */
+    val cursorPending: Boolean = false,
     val showTouches: Boolean = false,
+    /** lets the user check which build is actually installed */
+    val appVersion: String = "",
+    val penFiles: Int = 0,
 ) {
     /** One short line, no explanations. */
     fun palmSummary(): String = when {

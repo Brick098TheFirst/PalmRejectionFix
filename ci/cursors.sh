@@ -48,25 +48,29 @@ SIGN=""
 if [ -f "$KS" ] && [ -x "$BT/apksigner" ]; then SIGN=$BT/apksigner; fi
 
 count=0
-for dir in "$OUT"/opensung.cursor.*; do
+for dir in "$OUT"/OpensungCursor-*; do
     [ -d "$dir" ] || continue
-    name=$(basename "$dir")
-    "$BT/aapt2" compile --dir "$dir/res" -o "$APKS/$name.compiled.zip"
-    "$BT/aapt2" link -o "$APKS/$name.unsigned.apk" \
+    base=$(basename "$dir")      # OpensungCursor-dot-m.apk (the name the installer uses)
+    stem=${base%.apk}
+    compiled="$APKS/$stem.compiled.zip"
+    unsigned="$APKS/$stem.unsigned.apk"
+    aligned="$APKS/$stem.aligned.apk"
+    "$BT/aapt2" compile --dir "$dir/res" -o "$compiled"
+    "$BT/aapt2" link -o "$unsigned" \
         -I "$JAR" \
         --manifest "$dir/AndroidManifest.xml" \
-        "$APKS/$name.compiled.zip"
+        "$compiled"
     if [ -n "$SIGN" ]; then
-        "$BT/zipalign" -p -f 4 "$APKS/$name.unsigned.apk" "$APKS/$name.aligned.apk"
+        "$BT/zipalign" -p -f 4 "$unsigned" "$aligned"
         "$SIGN" sign --ks "$KS" --ks-pass pass:opensung --key-pass pass:opensung \
-            --ks-key-alias cursor --out "$APKS/$name.apk" "$APKS/$name.aligned.apk"
+            --ks-key-alias cursor --out "$APKS/$base" "$aligned"
     else
         # unsigned overlays still parse on some ROMs, and Android's own test
         # overlays are signed with a throwaway key, so warn rather than fail
-        echo "cursors: WARNING no keystore/apksigner - $name will be unsigned"
-        cp "$APKS/$name.unsigned.apk" "$APKS/$name.apk"
+        echo "cursors: WARNING no keystore/apksigner - $base will be unsigned"
+        cp "$unsigned" "$APKS/$base"
     fi
-    rm -f "$APKS/$name.compiled.zip" "$APKS/$name.unsigned.apk" "$APKS/$name.aligned.apk"
+    rm -f "$compiled" "$unsigned" "$aligned"
     count=$((count + 1))
 done
 echo "cursors: $count overlays, $(du -sk "$APKS" | cut -f1) KB total"

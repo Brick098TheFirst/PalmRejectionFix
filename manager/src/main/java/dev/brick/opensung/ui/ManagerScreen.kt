@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,11 +25,15 @@ import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ThemeMode
 
 /** The four pages, in the order they appear at the bottom. */
-private enum class Tab(val title: String, @DrawableRes val icon: Int) {
-    PALM("Palm rejection", R.drawable.ic_palm),
-    PEN("Pen", R.drawable.ic_stylus),
-    MENU("Menu", R.drawable.ic_apps),
-    SETTINGS("Settings", R.drawable.ic_settings),
+private enum class Tab(
+    val title: String,
+    val label: String,
+    @DrawableRes val icon: Int,
+) {
+    PALM("Palm rejection", "Palm", R.drawable.ic_palm),
+    PEN("Pen", "Pen", R.drawable.ic_stylus),
+    MENU("Menu", "Menu", R.drawable.ic_apps),
+    SETTINGS("Settings", "Settings", R.drawable.ic_settings),
 }
 
 /**
@@ -50,7 +55,7 @@ fun ManagerScreen(
     onStartService: () -> Unit,
     onOpenExceptions: () -> Unit,
     onCursor: (CursorShape, CursorSize) -> Unit,
-    onRestartUi: () -> Unit,
+    onReboot: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
@@ -71,6 +76,10 @@ fun ManagerScreen(
                                 contentDescription = tab.title,
                             )
                         },
+                        // a label as well as an icon: the bar stays readable even if
+                        // a glyph ever fails to draw, and M3 asks for labels at four
+                        // destinations
+                        label = { Text(tab.label) },
                     )
                 }
             }
@@ -101,7 +110,7 @@ fun ManagerScreen(
                     prefs = state.prefs,
                     state = state,
                     onCursor = onCursor,
-                    onRestartUi = onRestartUi,
+                    onReboot = onReboot,
                     onEditGesture = onEditGesture,
                 )
 
@@ -118,7 +127,7 @@ fun ManagerScreen(
                     state = state,
                     onTheme = onTheme,
                     onShowTouches = onShowTouches,
-                    onRestartUi = onRestartUi,
+                    onReboot = onReboot,
                     onRefresh = onRefresh,
                 )
             }

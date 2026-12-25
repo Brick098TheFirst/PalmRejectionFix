@@ -38,12 +38,11 @@ fun PenTab(
     prefs: Prefs,
     state: ManagerState,
     onCursor: (CursorShape, CursorSize) -> Unit,
-    onRestartUi: () -> Unit,
+    onReboot: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val wanted = Cursor.packageName(prefs.cursorShape, prefs.cursorSize)
-    val pending = state.cursorEnabled != wanted
+    val choice = Cursor.choiceOf(prefs.cursorShape, prefs.cursorSize)
     Column(modifier.verticalScroll(rememberScrollState())) {
         SectionCard(title = "Cursor") {
             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -66,17 +65,22 @@ fun PenTab(
                     onSelect = { onCursor(prefs.cursorShape, CursorSize.entries[it]) },
                 )
             }
-            if (state.cursorInstalled == 0) {
-                Note("This build has no cursor overlays. Flash the module again.")
-            } else if (pending) {
-                NavRow(
-                    title = "Restart the UI to apply",
-                    detail = "Chosen: ${prefs.cursorShape.title}, ${prefs.cursorSize.title}",
-                    icon = painterResource(R.drawable.ic_restart),
-                    onClick = onRestartUi,
+            when {
+                state.cursorThemes == 0 -> Note(
+                    "No cursor themes in this build (${state.appVersion}). Flash the module " +
+                        "from CI again."
                 )
-            } else {
-                Note("${prefs.cursorShape.title}, ${prefs.cursorSize.dp} dp")
+
+                state.cursorPending -> NavRow(
+                    title = "Reboot to apply",
+                    detail = "${prefs.cursorShape.title}, ${prefs.cursorSize.dp} dp",
+                    icon = painterResource(R.drawable.ic_restart),
+                    onClick = onReboot,
+                )
+
+                state.cursorChoice != choice -> Note("Applying…")
+
+                else -> Note("${prefs.cursorShape.title}, ${prefs.cursorSize.dp} dp")
             }
         }
 
