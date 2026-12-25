@@ -55,7 +55,22 @@ rm -f "$ZIP"
 # optional, so a build without it is still a valid module
 EXTRA=""
 [ -f customize.sh ] && EXTRA="$EXTRA customize.sh"
-[ -d app ] && EXTRA="$EXTRA app"
+
+# The module carries exactly one app file, app/opensung-manager.apk. Copy it out
+# of the Gradle output so `app/` never leaks sources into the zip.
+APK_SRC=$(ls -1 manager/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+if [ -n "$APK_SRC" ]; then
+    mkdir -p app
+    cp -f "$APK_SRC" app/opensung-manager.apk
+    chmod 644 app/opensung-manager.apk
+    EXTRA="$EXTRA app/opensung-manager.apk"
+    echo "    app: $(wc -c < app/opensung-manager.apk) bytes"
+elif [ -f app/opensung-manager.apk ]; then
+    EXTRA="$EXTRA app/opensung-manager.apk"
+    echo "    app: prebuilt app/opensung-manager.apk"
+else
+    echo "    app: none (module is palm rejection only)"
+fi
 if command -v zip >/dev/null 2>&1; then
     zip -q -r "$ZIP" module.prop service.sh uninstall.sh action.sh config bin $EXTRA
 else
@@ -63,10 +78,10 @@ else
 import os, stat, sys, zipfile
 out = sys.argv[1]
 files = ["module.prop", "service.sh", "uninstall.sh", "action.sh"]
-for extra in ("customize.sh", "app"):
-    if os.path.exists(extra):
+for extra in ("customize.sh", os.path.join("app", "opensung-manager.apk")):
+    if os.path.isfile(extra):
         files.append(extra)
-for base in ("config", "bin", "app"):
+for base in ("config", "bin"):
     for root, _dirs, names in os.walk(base):
         files += [os.path.join(root, n) for n in names]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
