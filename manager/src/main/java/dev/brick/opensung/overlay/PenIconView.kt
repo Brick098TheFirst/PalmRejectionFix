@@ -4,35 +4,31 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.view.View
+import dev.brick.opensung.R
 
 /**
- * The hover icon: a very translucent disc with a pen nib on it, drawn rather than
- * loaded from a drawable so it stays crisp at any density and has no assets.
+ * The floating icon: the Opensung pen on a translucent disc.
  *
- * Samsung's floating icon is a saturated black/white pencil that is always on
- * screen. This one only exists while the pen is hovering, so it is deliberately
- * faint: at rest it should read as a hint, not as furniture.
+ * It is always on screen now (and hides ten seconds after the pen leaves), so it
+ * has to look deliberate rather than ghostly: a soft dark disc with a hairline
+ * ring keeps the white pen legible over both a light web page and a dark one.
  */
 class PenIconView(context: Context) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(72, 32, 32, 36) // ~28 % black
+
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(104, 22, 22, 26)
         style = Paint.Style.FILL
     }
-    private val nibPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(230, 255, 255, 255)
-        style = Paint.Style.FILL
-    }
-    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 255, 255)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(46, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 1.6f * density
-        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1f * density
     }
-    private val nib = Path()
+
+    private val pen = context.getDrawable(R.drawable.ic_pen)
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
@@ -41,21 +37,23 @@ class PenIconView(context: Context) : View(context) {
         val cy = h / 2f
         val radius = minOf(w, h) / 2f - 2f * density
 
-        canvas.drawCircle(cx, cy, radius, discPaint)
+        canvas.drawCircle(cx, cy, radius, disc)
+        canvas.drawCircle(cx, cy, radius - 0.5f * density, ring)
 
-        // a nib: a slim triangle over a short barrel
-        val half = radius * 0.30f
-        val tipY = cy + radius * 0.46f
-        val shoulderY = cy - radius * 0.10f
-        val topY = cy - radius * 0.52f
+        val glyph = pen ?: return
+        val side = (radius * 2f * 0.60f).toInt()
+        val half = side / 2
+        glyph.setBounds(
+            (cx - half).toInt(),
+            (cy - half).toInt(),
+            (cx + half).toInt(),
+            (cy + half).toInt()
+        )
+        glyph.draw(canvas)
+    }
 
-        nib.reset()
-        nib.moveTo(cx, tipY)
-        nib.lineTo(cx - half, shoulderY)
-        nib.lineTo(cx + half, shoulderY)
-        nib.close()
-        canvas.drawPath(nib, nibPaint)
-
-        canvas.drawLine(cx, topY, cx, shoulderY, bodyPaint)
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        pen?.setAlpha(255)
     }
 }

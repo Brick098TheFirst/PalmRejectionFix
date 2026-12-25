@@ -79,6 +79,29 @@ else
 fi
 
 echo
+echo "--- companion app (the pen menu) ---"
+APP_PKG=dev.brick.opensung
+APK=$MODDIR/app/opensung-manager.apk
+APP_V=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1)
+if [ -n "$APP_V" ]; then
+    echo "app:      installed (versionCode $APP_V)"
+else
+    echo "app:      NOT installed - there is no pen icon without it"
+fi
+if [ -f "$APK" ]; then
+    echo "in build: app/opensung-manager.apk present"
+else
+    echo "in build: no app in this module - palm rejection only"
+fi
+echo "overlay:  $(appops get "$APP_PKG" SYSTEM_ALERT_WINDOW 2>/dev/null | head -1 | sed 's/^SYSTEM_ALERT_WINDOW: //') (SYSTEM_ALERT_WINDOW)"
+SVC=$(dumpsys activity services "$APP_PKG" 2>/dev/null | grep -c 'dev.brick.opensung.overlay.HoverService')
+if [ "${SVC:-0}" -gt 0 ]; then
+    echo "service:  hover service running"
+else
+    echo "service:  hover service not running"
+fi
+
+echo
 echo "--- input devices ---"
 "$BIN" -d 2>&1 | sed -n '/^input devices/,$p'
 
@@ -124,5 +147,34 @@ elif [ "$RUNNING" = no ]; then
     else
         echo "could not start - run this to see why:"
         echo "  su -c '$BIN -c $CONF -s $STATE -v'"
+    fi
+fi
+
+# --- companion app: install it if it is missing, then start its hover service ---
+# The Action button is the fastest way to repair a missing app without a reboot.
+if [ -f "$APK" ]; then
+    if [ -z "$APP_V" ]; then
+        echo
+        echo "installing Opensung..."
+        pm install -r -g "$APK" 2>&1 | tail -2
+        if [ -z "$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1)" ]; then
+            # signature mismatch: a re-signed build cannot update in place
+            pm uninstall "$APP_PKG" >/dev/null 2>&1
+            pm install -r -g "$APK" 2>&1 | tail -2
+        fi
+        APP_V=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1)
+        if [ -n "$APP_V" ]; then
+            echo "installed (versionCode $APP_V)"
+        else
+            echo "could not install - check that /data/adb/modules/opensung/app/opensung-manager.apk exists"
+        fi
+    fi
+    if [ -n "$APP_V" ]; then
+        appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
+        appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
+        echo
+        echo "starting the hover service..."
+        am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" 2>&1 | tail -2
+        echo "done - hover the pen over the screen and the icon appears at the edge"
     fi
 fi

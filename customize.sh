@@ -14,8 +14,36 @@ OLD_MODULE=/data/adb/modules/palmrejectionfix
 OLD_STATE=/data/adb/palmguard
 STATE=/data/adb/opensung
 APK_NAME=opensung-manager.apk
+APP_PKG=dev.brick.opensung
 
-ui_print "- opensung ${MODULE_VERSION}"
+installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
+
+# Install the app from here, while the module is being flashed, and not at boot:
+# the installer already runs as root with the package manager up, so this is the
+# one moment where the install reliably works. `-g` grants every runtime
+# permission up front (notifications included) and the two app-ops below are what
+# the overlay actually needs, so the user is never shown a permission dialog.
+#
+# The APK is copied to /data/local/tmp first: installing straight out of /data/adb
+# fails on ROMs where pm refuses a package whose SELinux label it does not expect.
+install_app() {
+    SRC="$MODPATH/app/$APK_NAME"
+    [ -f "$SRC" ] || return 1
+    TMP=/data/local/tmp/$APK_NAME
+    cp -f "$SRC" "$TMP" 2>/dev/null || return 1
+    chmod 644 "$TMP" 2>/dev/null
+    pm install -r -g "$TMP" >/dev/null 2>&1
+    if ! installed; then
+        # a build signed with a different key cannot update in place; the app keeps
+        # nothing of value in its own storage (settings live in /data/adb/opensung)
+        pm uninstall "$APP_PKG" >/dev/null 2>&1
+        pm install -r -g "$TMP" >/dev/null 2>&1
+    fi
+    rm -f "$TMP"
+    installed
+}
+
+ui_print "- Opensung ${MODULE_VERSION}"
 
 # --- 1. migrate the old module ------------------------------------------------
 if [ -d "$OLD_STATE" ] || [ -d "$OLD_MODULE" ]; then
@@ -47,13 +75,17 @@ if [ ! -f "$STATE/config.conf" ]; then
 fi
 
 # --- 2. the companion app -----------------------------------------------------
-# It ships inside the module as an APK. Magisk cannot install packages itself,
-# so the APK is left in the module directory and service.sh installs it on the
-# first boot; doing it there (instead of here) means the package manager is
-# already up and the app can be granted its permissions straight away.
 if [ -f "$MODPATH/app/$APK_NAME" ]; then
     chmod 644 "$MODPATH/app/$APK_NAME" 2>/dev/null
-    ui_print "- opensung manager will be installed on the first boot"
+    ui_print "- installing Opensung"
+    if install_app; then
+        appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
+        appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
+        ui_print "- Opensung installed, overlay allowed by root (no prompts)"
+    else
+        ui_print "! the app could not be installed from here"
+        ui_print "  service.sh retries at boot, or use the module's Action button"
+    fi
 else
     ui_print "- no companion app in this build: palm rejection only"
 fi

@@ -106,15 +106,20 @@ fun ManagerScreen(
             item {
                 SectionCard(title = "Pen menu") {
                     ToggleRow(
-                        title = "Show the hover icon",
-                        subtitle = "Appears only while the S Pen is hovering over the screen",
+                        title = "Show the pen icon",
+                        subtitle = "Stays on screen while you use the pen and hides 10 seconds " +
+                            "after the pen leaves the screen",
                         checked = state.prefs.iconEnabled,
                         onCheckedChange = onToggleIcon,
                     )
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     ToggleRow(
                         title = "Put the icon on the left edge",
-                        subtitle = if (state.prefs.leftEdge) "Left edge" else "Right edge",
+                        subtitle = if (state.prefs.leftEdge) {
+                            "Left edge"
+                        } else {
+                            "Right edge (default)"
+                        },
                         checked = state.prefs.leftEdge,
                         onCheckedChange = onEdge,
                     )
@@ -159,8 +164,8 @@ fun ManagerScreen(
             item {
                 SectionCard(title = "Permissions and service") {
                     InfoRow(
-                        label = "Overlay permission",
-                        value = if (state.canDraw) "granted" else "not granted",
+                        label = "Draw over apps",
+                        value = if (state.canDraw) "granted by the module" else "not granted",
                     )
                     InfoRow(
                         label = "Root",
@@ -177,6 +182,8 @@ fun ManagerScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!state.canDraw) {
+                            // only reachable on a hand-installed APK: the module
+                            // grants this through appops as root
                             FilledTonalButton(onClick = onRequestOverlay) {
                                 Text("Grant overlay")
                             }
