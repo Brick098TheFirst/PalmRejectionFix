@@ -1,5 +1,5 @@
 /*
- * Host-side tests for palmguard's decision logic.
+ * Host-side tests for opensungd's decision logic.
  *
  * The evdev grabbing itself can only be exercised on a device, but everything
  * that decides "is the pen in range" and "should touch be grabbed right now"
@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #define PALMGUARD_NO_MAIN
-#include "../src/palmguard.c"
+#include "../src/opensungd.c"
 
 static int g_failures;
 static int g_checks;
@@ -364,7 +364,7 @@ static void test_status_file(void)
     write_status();
     snprintf(path, sizeof path, "%s/status", dir);
     CHECK(read_file_text(path, buf, sizeof buf) == 0);
-    CHECK(strstr(buf, "version=" PALMGUARD_VERSION) != NULL);
+    CHECK(strstr(buf, "version=" OPENSUNG_VERSION) != NULL);
     CHECK(strstr(buf, "state=blocking") != NULL);
     CHECK(strstr(buf, "pen_class=passive emr pen") != NULL);
     CHECK(strstr(buf, "pen_device=sec_e-pen") != NULL);
@@ -780,6 +780,36 @@ static void test_multipen(void)
     CHECK(g.bs.blocked == 1); /* hysteresis still holding */
 }
 
+/*
+ * The companion app is driven by these two decisions: when to say something, and
+ * what it means when the daemon goes quiet.
+ */
+static void test_app_ping(void)
+{
+    struct config c;
+
+    cfg_defaults(&c);
+    CHECK(c.app_package[0] != '\0');   /* app integration is on by default */
+    CHECK(c.app_heartbeat_ms > 0);
+
+    /* a transition is always sent */
+    CHECK(app_ping_due(1, 0, 1000, 1000, 2500) == 1);
+    CHECK(app_ping_due(0, 1, 1000, 1000, 2500) == 1);
+    /* nothing to say while idle, however long it has been */
+    CHECK(app_ping_due(0, 0, 0, 999999, 2500) == 0);
+    /* while hovering: heartbeat keeps the icon alive ... */
+    CHECK(app_ping_due(1, 1, 1000, 3499, 2500) == 0);
+    CHECK(app_ping_due(1, 1, 1000, 3500, 2500) == 1);
+    /* ... unless heartbeats are switched off */
+    CHECK(app_ping_due(1, 1, 1000, 999999, 0) == 0);
+
+    /* app_package = off disables the whole channel */
+    CHECK(cfg_apply(&c, "app_package", "off") == 0);
+    CHECK(c.app_package[0] == '\0');
+    CHECK(cfg_apply(&c, "app_package", "dev.brick.opensung") == 0);
+    CHECK(strcmp(c.app_package, "dev.brick.opensung") == 0);
+}
+
 static void test_reasons(void)
 {
     struct config c;
@@ -1028,6 +1058,7 @@ int main(void)
     test_penstate_stale();
     test_filter_plan();
     test_multipen();
+    test_app_ping();
     test_reasons();
     test_tool_from_keybits();
     test_motionless_pen_keeps_block();

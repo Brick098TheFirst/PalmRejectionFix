@@ -1,4 +1,4 @@
-# Palm Rejection Fix (S Pen)
+# opensung
 
 A Magisk module that **blocks all finger touch input while an S Pen is hovering** over the screen.
 
@@ -25,7 +25,7 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 ## Install
 
 1. Root with Magisk (KernelSU/APatch work too, they read the same module format).
-2. Download `PalmRejectionFix-<version>.zip` from the releases / repo root.
+2. Download `opensung-<version>.zip` from the releases / repo root.
 3. Magisk app -> **Modules** -> **Install from storage** -> pick the zip -> reboot.
 4. Optional: **Verify** it is doing the right thing (below).
 
@@ -39,26 +39,26 @@ The quickest check is the Magisk **Action** button: it prints the daemon state,
 which devices were picked, which kernel driver sits behind each of them and why
 the daemon classified it that way, what it is blocking right now, how many finger
 events have been swallowed, the last 20 log lines - and writes all of it plus
-`palmguard -d` and the last 200 log lines to `/data/adb/palmguard/report.txt`
+`opensungd -d` and the last 200 log lines to `/data/adb/opensung/report.txt`
 so it can be shared as-is. It also starts the daemon if it should be running but
 is not.
 
 Everything is also a shell command; no app needed.
 
 ```sh
-BIN=/data/adb/modules/palmrejectionfix/bin/arm64-v8a/palmguard
+BIN=/data/adb/modules/opensung/bin/arm64-v8a/opensungd
 
 # what did it detect? (every input device, its class, and whether it can be grabbed)
 su -c "$BIN -d"
 
 # watch it work (logs "pen hovering -> touch input blocked" / "... restored")
-su -c 'tail -f /data/adb/palmguard/palmguard.log'
+su -c 'tail -f /data/adb/opensung/opensungd.log'
 
 # 20 second self test: hover the pen, tap the screen with a finger, read the summary
 su -c "$BIN -t 20"
 ```
 
-`palmguard -t 20` is the diagnostic to run when something feels wrong. It logs
+`opensungd -t 20` is the diagnostic to run when something feels wrong. It logs
 every pen event the digitiser actually sends, every decision, and finishes with:
 
 ```
@@ -90,7 +90,7 @@ input devices (/dev/input):
                       ok - can grab
                       live state: nothing pressed / not in range
 
-what palmguard would do:
+what opensungd would do:
   pen:   sec_e-pen
          driver wacom_w90xx, reports a tool key: proximity is polled from the kernel
   touch: 1 node(s) would be grabbed
@@ -130,13 +130,13 @@ probe /dev/input/event0 "gpio-keys" [driver gpio-keys] -> OTHER (name looks like
 probe /dev/input/event4 "sec_e-pen" [driver wacom_w90xx] -> PEN (pen-like name)
 ```
 
-`log_level = trace` (or `palmguard -t 20`) adds every event the daemon reads from
+`log_level = trace` (or `opensungd -t 20`) adds every event the daemon reads from
 the pen and the touch nodes, which is what to look at when a ROM reports the pen
 in a way nothing else explains.
 
 ## Configuration
 
-Lives in `/data/adb/palmguard/config.conf` (created on first boot, never
+Lives in `/data/adb/opensung/config.conf` (created on first boot, never
 overwritten by module updates). `config/default.conf` in this repo is the
 template and documents every key. The interesting ones:
 
@@ -165,7 +165,7 @@ There is no per-app trickery here and no framework code is touched.
   `SW_PEN_INSERTED`; the module does not need it.)
 * Fingers arrive on a completely different device, the touch controller
   (`fts_ts` on the T733, `sec_touchscreen` on other models, …).
-* `palmguard` reads the pen node and, the instant the pen is in hover range,
+* `opensungd` reads the pen node and, the instant the pen is in hover range,
   takes the touch node over with `EVIOCGRAB`. A grabbed evdev node delivers
   events **only** to the process that grabbed it, so the kernel stops handing
   fingers to Android at all — a complete block, not a filter, and it works the
@@ -174,7 +174,7 @@ There is no per-app trickery here and no framework code is touched.
   and the hover cursor keep working normally.
 * Devices where that split does not exist are handled too. On some ROMs one
   evdev node carries the pen *and* the fingers (Synaptics "active pen" panels, or
-  kernels that forward everything through one digitiser node). `palmguard` spots
+  kernels that forward everything through one digitiser node). `opensungd` spots
   such a node while it works - it reads the touch nodes even when it is not
   blocking, and a node that also emits `BTN_TOOL_PEN`/pen coordinates is marked
   combined and logged:
@@ -266,7 +266,7 @@ Force it with `pen_type = bt` if you know better.
 | Galaxy Note phones on custom ROMs | expected to work; hover blocking applies there too |
 | Non-Samsung digitiser tablets | not supported (no pen node to watch) |
 
-Useful hints if auto-detection misfires on your tablet: `palmguard -d` prints
+Useful hints if auto-detection misfires on your tablet: `opensungd -d` prints
 every input device with its classification, then set `pen_node` / `touch_node`
 in the config to whatever the pen and touchscreen actually are.
 
@@ -274,22 +274,22 @@ in the config to whatever the pen and touchscreen actually are.
 
 | Symptom | Fix |
 | --- | --- |
-| log says `no palmguard binary for ABI` | the module zip is incomplete / wrong ABI; reinstall |
+| log says `no opensungd binary for ABI` | the module zip is incomplete / wrong ABI; reinstall |
 | log says `cannot set grab on …: Permission denied` | not running as root — check Magisk is active |
-| no `pen device:` line | the digitiser node is not present or is named unusually; run `palmguard -d` and set `pen_node` |
+| no `pen device:` line | the digitiser node is not present or is named unusually; run `opensungd -d` and set `pen_node` |
 | touch stays blocked after the pen is put away | check the log; a grab is always released on `stale_release_ms` at worst. Report the log |
 | nothing happens at all | press **Action** and read it: `daemon: not running` → check the log for why; `pen device: (none found)` → set `pen_node`; `touch devices: (none found)` → set `touch_node`; `finger events swallowed: 0` while blocking → fingers arrive on another node, send that output |
-| one node is listed for both pen and fingers | that ROM merges the digitiser and the touchscreen into a single evdev node, so grabbing it would kill the pen too — palmguard refuses and says so in the log. Send the `-d` output; this needs event re-injection through `uinput` |
+| one node is listed for both pen and fingers | that ROM merges the digitiser and the touchscreen into a single evdev node, so grabbing it would kill the pen too — opensungd refuses and says so in the log. Send the `-d` output; this needs event re-injection through `uinput` |
 | log says `screen off -> not blocking`, or `not_blocking_because=screen off` | your kernel's dpms/`actual_brightness` lies while the panel is lit; set `watch_screen = 0` (this was a real bug on the T733) |
 | status says `grab_selftest=FAILED` | the touch node cannot be grabbed (another process holds it, or SELinux); the log line names the error |
-| pen stops drawing | that should be impossible (the pen node is never grabbed); if it happens, stop the daemon (`kill $(cat /data/adb/palmguard/palmguard.pid)`) and report the log |
+| pen stops drawing | that should be impossible (the pen node is never grabbed); if it happens, stop the daemon (`kill $(cat /data/adb/opensung/opensungd.pid)`) and report the log |
 
-Logs: `/data/adb/palmguard/palmguard.log` (rotated to `.log.old` past 512 KB).
+Logs: `/data/adb/opensung/opensungd.log` (rotated to `.log.old` past 512 KB).
 
 ## Uninstall
 
 Remove the module in the Magisk app and reboot. `uninstall.sh` stops the daemon,
-which releases the touch devices immediately, and deletes `/data/adb/palmguard`.
+which releases the touch devices immediately, and deletes `/data/adb/opensung`.
 
 ## Building from source
 
@@ -317,28 +317,57 @@ the hover state machine, release timing, screen-state and pen-type detection
    loader, and a zip that contains every module file with the exec bits set;
 5. the zip is uploaded as a build artifact (30 days).
 
-Pushing a `v*` tag additionally publishes a release with the zip attached:
+### Publishing a release
 
-```sh
-# bump version= and versionCode= in module.prop first
-git tag v1.0.1
-git push origin v1.0.1
-```
+Bump `version=` and `versionCode=` in `module.prop`, push, then either:
+
+* **Actions -> Build -> Run workflow** with **release** ticked. It creates the
+  tag `v<version>` if it does not exist and publishes the zip as a release asset
+  (or uploads to the existing release for that version); or
+* push the tag yourself and the same job runs on it.
+
+Nothing has to be downloaded and re-zipped: the release asset is the module.
+
+### Upgrading from Palm Rejection Fix
+
+The project used to be called **Palm Rejection Fix** (`id=palmrejectionfix`,
+`/data/adb/palmguard`). Installing opensung migrates it: the old daemon is
+stopped, `config.conf` is carried over to `/data/adb/opensung`, and the old
+module directory is removed so the two cannot fight over the same input devices.
 
 Layout:
 
 ```
 module.prop            module metadata
-service.sh             late_start service: starts palmguard
+customize.sh           installer: migrate an old install, stage the app
+service.sh             late_start service: starts opensungd, installs the app
 action.sh              Magisk action button: status + on/off toggle
 uninstall.sh           stop the daemon, remove state
 config/default.conf    documented configuration template
-bin/<abi>/palmguard    the daemon (static, both Android ABIs)
-src/palmguard.c        the whole daemon, one file
+bin/<abi>/opensungd    the daemon (static, both Android ABIs)
+app/                   opensung manager (Kotlin + Material 3), ships as an APK
+src/opensungd.c        the whole daemon, one file
 tests/test_logic.c     host tests for the decision logic
 build.sh               tests + cross compile + zip
-.github/workflows/     CI: build, verify, artifact, release on tags
+.github/workflows/     CI: build, verify, artifact, release
 ```
+
+### The companion app and the hover channel
+
+`opensung manager` draws the hover menu and holds the settings. It cannot read the
+pen device itself, so `opensungd` pushes the hover state to it:
+
+```
+am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
+   --ei near 1 --ei heartbeat 0 --es reason "sec_e-pen (pen bit set)"
+```
+
+* one broadcast on every transition, plus a heartbeat every `app_heartbeat_ms`
+  (2.5 s) *while the pen is up*, so a daemon that dies makes the icon disappear
+  instead of leaving a menu button nobody answers;
+* nothing is sent while the pen is away - silence means "no pen";
+* `app_package = off` disables the channel completely, leaving pure palm
+  rejection with no app involved.
 
 ## Credits
 
