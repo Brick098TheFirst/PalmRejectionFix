@@ -102,7 +102,7 @@ fun PenTab(
 @Composable
 private fun CursorPreview(shape: CursorShape, size: CursorSize) {
     // drawn at three times the real size so the shape and the gap are visible
-    val glyph = (size.dp * 3)
+    val glyph = (size.dp * 3).dp
     Canvas(Modifier.size(glyph + 28.dp)) {
         val c = Offset(this.size.width / 2, this.size.height / 2)
         val r = glyph.toPx() / 2
