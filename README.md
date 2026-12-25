@@ -135,7 +135,10 @@ There is no per-app trickery here and no framework code is touched.
 Safety rails, because a stuck grab would mean "no touch at all":
 
 * the block is dropped while the screen is off, so a pen hovering as the tablet
-  sleeps can never swallow the touch that wakes it;
+  sleeps can never swallow the touch that wakes it. "Off" is only concluded from
+  a backlight's `actual_brightness` (two polls in a row); a plain `brightness` of
+  0 — "screen on, slider at minimum" — and framebuffer/LED guesses are *not*
+  trusted, because a false "off" silently turns the whole module into a no-op;
 * `stale_release_ms` drops the block if the digitiser goes completely silent
   while the pen is not touching the screen (covers a lost "pen left" event after
   suspend or a controller reset);
@@ -189,6 +192,7 @@ in the config to whatever the pen and touchscreen actually are.
 | touch stays blocked after the pen is put away | check the log; a grab is always released on `stale_release_ms` at worst. Report the log |
 | nothing happens at all | press **Action** and read it: `daemon: not running` → check the log for why; `pen device: (none found)` → set `pen_node`; `touch devices: (none found)` → set `touch_node`; `finger events swallowed: 0` while blocking → fingers arrive on another node, send that output |
 | one node is listed for both pen and fingers | that ROM merges the digitiser and the touchscreen into a single evdev node, so grabbing it would kill the pen too — palmguard refuses and says so in the log. Send the `-d` output; this needs event re-injection through `uinput` |
+| log says `screen off -> not blocking` while you are using the tablet | your kernel's `actual_brightness` lies; set `watch_screen = 0` |
 | pen stops drawing | that should be impossible (the pen node is never grabbed); if it happens, stop the daemon (`kill $(cat /data/adb/palmguard/palmguard.pid)`) and report the log |
 
 Logs: `/data/adb/palmguard/palmguard.log` (rotated to `.log.old` past 512 KB).

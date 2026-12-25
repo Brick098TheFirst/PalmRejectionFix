@@ -600,20 +600,22 @@ static void test_screen_state(void)
 
     snprintf(path, sizeof path, "%s/sys/class/backlight/panel0-backlight", root);
     make_dir(path);
+    /* brightness alone is the user setting: 0 means "screen on, minimum", so it
+       must never be taken for "screen off" - that silently disabled the module */
     snprintf(path, sizeof path, "%s/sys/class/backlight/panel0-backlight/brightness", root);
+    write_file(path, "0\n");
+    CHECK(screen_is_off(root) == -1);
     write_file(path, "255\n");
-    CHECK(screen_is_off(root) == 0);
+    CHECK(screen_is_off(root) == -1);
 
-    write_file(path, "0\n");
-    CHECK(screen_is_off(root) == 1);
-
-    /* actual_brightness wins over brightness when both exist */
-    write_file(path, "0\n");
+    /* actual_brightness is what the panel is really showing */
     snprintf(path, sizeof path, "%s/sys/class/backlight/panel0-backlight/actual_brightness", root);
     write_file(path, "64\n");
     CHECK(screen_is_off(root) == 0);
+    write_file(path, "0\n");
+    CHECK(screen_is_off(root) == 1);
 
-    /* fb0/blank fallback when there is no backlight class */
+    /* no backlight class at all: unknown, which means "do not skip blocking" */
     snprintf(path, sizeof path, "%s/sys/class/backlight/panel0-backlight/actual_brightness", root);
     unlink(path);
     snprintf(path, sizeof path, "%s/sys/class/backlight/panel0-backlight/brightness", root);
@@ -626,7 +628,7 @@ static void test_screen_state(void)
     make_dir(path);
     snprintf(path, sizeof path, "%s/sys/class/graphics/fb0/blank", root);
     write_file(path, "1\n");
-    CHECK(screen_is_off(root) == 1);
+    CHECK(screen_is_off(root) == -1); /* framebuffer blank is a guess, ignore it */
 }
 
 static void test_pen_class(void)
