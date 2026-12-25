@@ -67,6 +67,15 @@ if ! sh ci/cursors.sh; then
 fi
 CURSOR_APKS=$(ls build/cursor-apks/*.apk 2>/dev/null | wc -l | tr -d ' ')
 
+# A build without the cursor overlays installs a manager whose only pen cursor is the
+# system one, which is exactly the failure this whole change is about - so in CI that
+# is an error, not a warning. It has happened before: the overlay directories were
+# renamed and the build loop kept matching the old glob, silently producing none.
+if [ -n "${CI:-}" ] && [ "$CURSOR_APKS" -eq 0 ]; then
+    echo "::error::the build produced no pen cursor overlays - check ci/cursors.sh"
+    exit 1
+fi
+
 echo "==> packing ${ZIP}"
 rm -f "$ZIP"
 
