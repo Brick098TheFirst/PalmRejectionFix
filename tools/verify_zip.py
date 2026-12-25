@@ -84,12 +84,15 @@ def main(argv: list[str]) -> int:
         for part in ("AndroidManifest.xml", "resources.arsc"):
             if part not in inner:
                 fail(f"{name} has no {part}")
-        # The binary manifest keeps its attribute names in the string pool, so this
-        # works without an aapt2 on the far side; isStatic is what makes the
-        # overlay usable at all on a read-only partition.
-        if b"isStatic" not in manifest:
+        # The binary manifest keeps its attribute names and values in a string pool,
+        # which aapt2 may store as UTF-8 or as UTF-16, so look for both. isStatic is
+        # what makes the overlay usable at all on a read-only partition.
+        def present(text: str) -> bool:
+            return text.encode() in manifest or text.encode("utf-16-le") in manifest
+
+        if not present("isStatic"):
             fail(f"{name} is not a static overlay - Android would never enable it")
-        if b"opensung.cursor" not in manifest:
+        if not present("opensung.cursor"):
             fail(f"{name} does not declare the opensung.cursor package")
         shapes.add(name)
 

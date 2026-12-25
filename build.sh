@@ -201,8 +201,13 @@ echo "    $(wc -c < "$ZIP") bytes: $(ls -l "$ZIP" | tr -s ' ' | cut -d' ' -f9)"
 # What ships is what the zip holds, not what the staging directory held, so the check
 # runs on the packed file: every embedded cursor overlay must decode back to a static
 # APK, and the installer must still write it to system/product/overlay.
-if ! python3 tools/verify_zip.py "$ZIP" "$CURSOR_APKS"; then
+VERIFY_OUT=$(python3 tools/verify_zip.py "$ZIP" "$CURSOR_APKS" 2>&1) || {
+    printf '%s\n' "$VERIFY_OUT"
     rm -f "$ZIP"
-    echo "::error::the packed module failed verification"
+    # the reason has to reach the run annotations: runner logs are not always
+    # downloadable, and "verification failed" alone does not say what to fix
+    REASON=$(printf '%s\n' "$VERIFY_OUT" | tr '\n' ' ' | cut -c1-600)
+    echo "::error::the packed module failed verification: $REASON"
     exit 1
-fi
+}
+printf '%s\n' "$VERIFY_OUT"
