@@ -42,7 +42,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PALMGUARD_VERSION "1.3.0"
+#define OPENSUNG_VERSION "2.0.0"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define LOG_QUIET 0
@@ -53,7 +53,9 @@
 #define MAX_TOUCH 8
 #define MAX_PENS 2
 
-#define DEFAULT_STATE_DIR "/data/adb/palmguard"
+#define DEFAULT_STATE_DIR "/data/adb/opensung"
+/* the companion app that draws the hover menu; "" or "off" disables the link */
+#define DEFAULT_APP_PACKAGE "dev.brick.opensung"
 #define LOG_MAX_BYTES (512 * 1024)
 
 /* defined further down */
@@ -298,6 +300,8 @@ struct config {
     int skip_while_docked;
     char pen_node[64];
     char touch_node[64];
+    char app_package[64]; /* companion app, "" = no integration */
+    int app_heartbeat_ms; /* repeat the hover state this often, 0 = transitions only */
     int log_level;
 };
 
@@ -313,6 +317,8 @@ static void cfg_defaults(struct config *c)
     c->skip_while_docked = 1;
     c->pen_node[0] = '\0';
     c->touch_node[0] = '\0';
+    snprintf(c->app_package, sizeof c->app_package, "%s", DEFAULT_APP_PACKAGE);
+    c->app_heartbeat_ms = 2500;
     c->log_level = LOG_INFO;
 }
 
@@ -357,6 +363,15 @@ static int cfg_apply(struct config *c, const char *key, const char *value)
             c->touch_node[0] = '\0';
         else
             snprintf(c->touch_node, sizeof c->touch_node, "%s", value);
+    } else if (!strcmp(key, "app_package")) {
+        if (!strcasecmp(value, "off") || !strcasecmp(value, "none"))
+            c->app_package[0] = '\0';
+        else
+            snprintf(c->app_package, sizeof c->app_package, "%s", value);
+    } else if (!strcmp(key, "app_heartbeat_ms")) {
+        c->app_heartbeat_ms = (int)strtol(value, NULL, 10);
+        if (c->app_heartbeat_ms < 0)
+            c->app_heartbeat_ms = 0;
     } else if (!strcmp(key, "log_level")) {
         if (!strcmp(value, "quiet"))
             c->log_level = LOG_QUIET;
@@ -1069,6 +1084,8 @@ struct daemon {
     int selftest_state; /* 0 = not run, 1 = ok, 2 = grab failed, 3 = no touch node */
     char suppress[24];  /* why near was dropped, "" when nothing did */
     int near_state;
+    int app_near;            /* hover state the app was last told about */
+    int64_t last_app_ping;
     int64_t near_transition;
     char near_reason[28];
     unsigned long fingers_seen;
@@ -1081,6 +1098,81 @@ struct daemon {
 };
 
 static struct daemon g;
+
+/* ------------------------------------------------------------------ *
+ * telling the companion app
+ *
+ * The app cannot read the pen node (it is not root) and cannot see hover state
+ * on its own, so the daemon pushes it: an explicit broadcast to the app on every
+ * transition, plus a slow heartbeat while the pen is in range. The heartbeat is
+ * what makes a dead daemon fail safe - without one the app hides its icon instead
+ * of leaving a menu button on screen that nobody answers.
+ *
+ * `am broadcast` is a process spawn, so it only happens on transitions and at the
+ * heartbeat rate, never per pen event.
+ * ------------------------------------------------------------------ */
+
+#define HOVER_ACTION ".HOVER"
+
+/* Pure scheduling decision, so the cadence is testable without a device. */
+static int app_ping_due(int near, int last_state, int64_t last_ms, int64_t now, int heartbeat_ms)
+{
+    if (near != last_state)
+        return 1;
+    if (!near)
+        return 0; /* "not hovering" needs no heartbeat: silence means the same */
+    if (heartbeat_ms <= 0)
+        return 0;
+    return now - last_ms >= heartbeat_ms;
+}
+
+static void app_ping(const struct config *cfg, int near, int heartbeat, const char *reason)
+{
+    char action[96];
+    char near_s[8];
+    char hb_s[8];
+    char user[8];
+    pid_t pid;
+
+    if (!cfg->app_package[0] || g.dry_run)
+        return;
+
+    snprintf(action, sizeof action, "%s%s", cfg->app_package, HOVER_ACTION);
+    snprintf(near_s, sizeof near_s, "%d", near);
+    snprintf(hb_s, sizeof hb_s, "%d", heartbeat);
+    snprintf(user, sizeof user, "%d", 0);
+
+    pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        execl("/system/bin/am", "am", "broadcast", "-a", action, "-p", cfg->app_package,
+              "--ei", "near", near_s, "--ei", "heartbeat", hb_s, "--es", "reason",
+              reason ? reason : "", "--user", user, (char *)NULL);
+        _exit(127);
+    }
+    /* reaped by the SIGCHLD handler, which is set to ignore */
+}
+
+/* Runs the scheduling decision and sends when it is due. */
+static void app_ping_step(const struct config *cfg, int near, const char *reason, int64_t now)
+{
+    if (!cfg->app_package[0])
+        return;
+    if (!app_ping_due(near, g.app_near, g.last_app_ping, now, cfg->app_heartbeat_ms))
+        return;
+    app_ping(cfg, near, near == g.app_near ? 1 : 0, reason);
+    g.app_near = near;
+    g.last_app_ping = now;
+}
+
 static volatile sig_atomic_t g_stop;
 static int64_t g_trace_until;
 static char g_scan_err[96];
@@ -1984,7 +2076,7 @@ static void write_status(void)
     fp = fopen(tmp, "w");
     if (!fp)
         return;
-    fprintf(fp, "version=%s\n", PALMGUARD_VERSION);
+    fprintf(fp, "version=%s\n", OPENSUNG_VERSION);
     fprintf(fp, "pid=%ld\n", (long)getpid());
     fprintf(fp, "uptime_s=%ld\n", (long)((now_ms() - g.started) / 1000));
     fprintf(fp, "state=%s\n", g.bs.blocked ? "blocking" : "idle");
@@ -2130,6 +2222,10 @@ static void update_state(void)
         g.suppress[0] = '\0';
 
     action = block_step(&g.bs, near, g.near_transition, now, release_ms);
+    /* tell the companion app before blocking so its icon is on screen while the
+     * pen is already being tracked */
+    app_ping_step(&g.cfg, near, g.near_reason, now);
+
     if (action == BLOCK_GRAB) {
         unsigned long before = g.swallowed;
 
@@ -2304,7 +2400,7 @@ static void dump_devices(void)
 static void usage(FILE *out)
 {
     fprintf(out,
-            "palmguard %s - block touch input while an S Pen is hovering\n"
+            "opensungd %s - block touch input while an S Pen is hovering\n"
             "\n"
             "usage: palmguard [options]\n"
             "  -c FILE   configuration file (default " DEFAULT_STATE_DIR "/config.conf)\n"
@@ -2316,7 +2412,7 @@ static void usage(FILE *out)
             "  -n        dry run: log decisions, never grab\n"
             "  -v        also log to stderr\n"
             "  -h        this help\n",
-            PALMGUARD_VERSION);
+            OPENSUNG_VERSION);
 }
 
 static void maybe_write_status(int64_t now)
@@ -2404,10 +2500,10 @@ int main(int argc, char **argv)
     }
 
     if (dump) {
-        printf("palmguard %s\n", PALMGUARD_VERSION);
+        printf("opensungd %s\n", OPENSUNG_VERSION);
         printf("config: %s (enabled=%d, pen_type=%s, hover_idle_ms=%d, log_level=%d)\n", conf_path,
                g.cfg.enabled, g.cfg.pen_type, g.cfg.hover_idle_ms, g.cfg.log_level);
-        snprintf(pid_path, sizeof pid_path, "%s/palmguard.pid", state_dir);
+        snprintf(pid_path, sizeof pid_path, "%s/opensungd.pid", state_dir);
         {
             char buf[32];
             const char *running = "no (no pid file)";
@@ -2440,8 +2536,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    snprintf(log_path, sizeof log_path, "%s/palmguard.log", state_dir);
-    snprintf(pid_path, sizeof pid_path, "%s/palmguard.pid", state_dir);
+    snprintf(log_path, sizeof log_path, "%s/opensungd.log", state_dir);
+    snprintf(pid_path, sizeof pid_path, "%s/opensungd.pid", state_dir);
     log_open(log_path);
 
     if (geteuid() != 0)
@@ -2450,8 +2546,9 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGHUP, SIG_IGN);
+    signal(SIGCHLD, SIG_IGN); /* the `am` helpers are fire and forget */
 
-    log_msg(LOG_INFO, "starting (version %s, dry-run %s, hover idle %d ms)", PALMGUARD_VERSION,
+    log_msg(LOG_INFO, "starting (version %s, dry-run %s, hover idle %d ms)", OPENSUNG_VERSION,
             g.dry_run ? "yes" : "no", hover_idle_ms());
     write_pidfile(pid_path);
     g.started = now_ms();

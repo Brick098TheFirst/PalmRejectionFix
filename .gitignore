@@ -1,0 +1,8 @@
+# build output
+app/opensung-manager.apk
+manager/build/
+manager/.gradle/
+manager/local.properties
+.gradle/
+*.iml
+.idea/

@@ -1,18 +1,18 @@
 #!/system/bin/sh
 # Magisk action button.
 #
-# Prints what palmguard currently does - daemon state, which devices it picked,
+# Prints what opensungd currently does - daemon state, which devices it picked,
 # which driver sits behind them and why, how many finger events it has swallowed
 # and the tail of the log. Writes the same thing to $STATE/report.txt so it can
 # be shared when something does not work. Then makes the daemon match the config
 # (starts it when enabled = 1 and it is not running, stops it when enabled = 0).
 
 MODDIR=${0%/*}
-STATE=/data/adb/palmguard
+STATE=/data/adb/opensung
 CONF=$STATE/config.conf
 STATUS=$STATE/status
-LOG=$STATE/palmguard.log
-PIDFILE=$STATE/palmguard.pid
+LOG=$STATE/opensungd.log
+PIDFILE=$STATE/opensungd.pid
 
 mkdir -p "$STATE"
 chmod 700 "$STATE" 2>/dev/null
@@ -22,8 +22,8 @@ case "$(getprop ro.product.cpu.abi)" in
     armeabi*) ABI=armeabi-v7a ;;
     *) ABI=arm64-v8a ;;
 esac
-BIN=$MODDIR/bin/$ABI/palmguard
-[ -f "$BIN" ] || BIN=$MODDIR/bin/arm64-v8a/palmguard
+BIN=$MODDIR/bin/$ABI/opensungd
+[ -f "$BIN" ] || BIN=$MODDIR/bin/arm64-v8a/opensungd
 # installing from a GitHub artifact extract drops the exec bit, so never rely on it
 chmod 755 "$BIN" 2>/dev/null
 
@@ -37,7 +37,7 @@ RUNNING=no
 ENABLED=1
 grep -qE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*0' "$CONF" && ENABLED=0
 
-echo "palmguard ${VERSION:-?} ($ABI)"
+echo "opensungd ${VERSION:-?} ($ABI)"
 if [ "$RUNNING" = yes ]; then
     echo "daemon: running (pid $PID)"
 else
@@ -46,7 +46,7 @@ fi
 if [ "$ENABLED" = 1 ]; then
     echo "config: enabled = 1 ($CONF)"
 else
-    echo "config: enabled = 0 - palmguard is switched off ($CONF)"
+    echo "config: enabled = 0 - opensungd is switched off ($CONF)"
 fi
 
 if [ -f "$STATUS" ]; then
@@ -92,7 +92,7 @@ fi
 
 # keep a copy of all of that, so it can be pasted into a bug report
 {
-    echo "palmguard ${VERSION:-?} report ($(date 2>/dev/null))"
+    echo "opensungd ${VERSION:-?} report ($(date 2>/dev/null))"
     echo "abi: $(getprop ro.product.cpu.abi)  device: $(getprop ro.product.device)  rom: $(getprop ro.build.display.id)"
     echo
     [ -f "$STATUS" ] && sed -e 's/^\([a-z_]*\)=/\1: /' -e 's/_/ /g' "$STATUS"
@@ -111,11 +111,11 @@ if [ "$ENABLED" = 0 ]; then
         kill "$PID" 2>/dev/null
         rm -f "$PIDFILE"
         echo
-        echo "stopped palmguard (enabled = 0)"
+        echo "stopped opensungd (enabled = 0)"
     fi
 elif [ "$RUNNING" = no ]; then
     echo
-    echo "starting palmguard..."
+    echo "starting opensungd..."
     "$BIN" -c "$CONF" -s "$STATE" >/dev/null 2>&1 &
     sleep 1
     PID=$(cat "$PIDFILE" 2>/dev/null)
