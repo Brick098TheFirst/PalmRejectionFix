@@ -110,6 +110,15 @@ static void test_config(void)
     CHECK(cfg_apply(&c, "bogus_key", "1") == -1);
 }
 
+/* the daemon itself only uses the reason-carrying variant */
+static enum devclass classify_dev(const struct config *cfg, const char *path, const char *name,
+                                 const struct devcaps *caps)
+{
+    char why[96];
+
+    return classify_dev_ex(cfg, path, name, caps, why, sizeof why);
+}
+
 static void test_classify(void)
 {
     struct config c;
@@ -206,7 +215,7 @@ static void test_penstate_tool_keys(void)
     struct penstate s;
     struct pevent e;
 
-    penstate_init(&s, 1000, 400);
+    penstate_init(&s, 1000);
     CHECK(penstate_update(&s, 1000, 400, 8000) == 0);
 
     /* pen enters range */
@@ -257,7 +266,7 @@ static void test_penstate_activity_fallback(void)
     struct pevent e;
 
     /* digitizer that never sends BTN_TOOL_PEN */
-    penstate_init(&s, 1000, 400);
+    penstate_init(&s, 1000);
     CHECK(penstate_update(&s, 1000, 400, 8000) == 0);
 
     e = ev_abs(ABS_X, 900);
@@ -276,7 +285,7 @@ static void test_hover_idle_window(void)
     struct pevent e;
     int idle = HOVER_IDLE_NOTOOL_MS;
 
-    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    penstate_init(&s, 1000);
     e = ev_abs(ABS_X, 500);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 1000, idle, 8000) == 1);
@@ -285,13 +294,13 @@ static void test_hover_idle_window(void)
     CHECK(idle > ACTIVITY_IDLE_MS);
 
     /* the same silence with the old 400 ms window would already have dropped */
-    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    penstate_init(&s, 1000);
     e = ev_abs(ABS_TILT_X, 3);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 1000 + ACTIVITY_IDLE_MS + 1, ACTIVITY_IDLE_MS, 8000) == 0);
 
     /* a hover exit that IS reported still wins immediately */
-    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    penstate_init(&s, 1000);
     e = ev_key(BTN_TOOL_PEN, 1);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 1100, idle, 8000) == 1);
@@ -300,7 +309,7 @@ static void test_hover_idle_window(void)
     CHECK(penstate_update(&s, 1200, idle, 8000) == 0);
 
     /* fingertip on the glass keeps the block up even in total silence */
-    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    penstate_init(&s, 1000);
     e = ev_abs(ABS_PRESSURE, 900);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 60000, idle, 8000) == 1);
@@ -355,7 +364,7 @@ static void test_status_file(void)
     write_status();
     snprintf(path, sizeof path, "%s/status", dir);
     CHECK(read_file_text(path, buf, sizeof buf) == 0);
-    CHECK(strstr(buf, "version=1.2.0") != NULL);
+    CHECK(strstr(buf, "version=" PALMGUARD_VERSION) != NULL);
     CHECK(strstr(buf, "state=blocking") != NULL);
     CHECK(strstr(buf, "pen_class=passive emr pen") != NULL);
     CHECK(strstr(buf, "pen_device=sec_e-pen") != NULL);
@@ -458,7 +467,7 @@ static void test_update_state_flow(void)
     snprintf(g.touch[0].path, sizeof g.touch[0].path, "/dev/input/event11");
     g.touch[0].fd = touch_fds[0];
     g.ntouch = 1;
-    penstate_init(&g.ps, now_ms(), ACTIVITY_IDLE_MS);
+    penstate_init(&g.ps[0], now_ms());
     g.pen_ready = 1;
     g.pen_class = PENCLASS_EMR;
 
@@ -466,7 +475,7 @@ static void test_update_state_flow(void)
     update_state();
     CHECK(g.bs.blocked == 0);
     e = ev_key(BTN_TOOL_PEN, 1);
-    penstate_feed(&g.ps, &e, now_ms());
+    penstate_feed(&g.ps[0], &e, now_ms());
     update_state();
     CHECK(g.bs.blocked == 1);
     CHECK(g.touch[0].grabbed == 1);
@@ -482,11 +491,13 @@ static void test_update_state_flow(void)
        is widened for the assertion and then expired by hand, so this does not
        depend on how fast the machine is. */
     g.cfg.release_ms = 5000;
+    g.near_transition = now_ms();
     e = ev_key(BTN_TOOL_PEN, 0);
-    penstate_feed(&g.ps, &e, now_ms());
+    penstate_feed(&g.ps[0], &e, now_ms());
     update_state();
     CHECK(g.bs.blocked == 1);
     CHECK(g.touch[0].grabbed == 1);
+    g.near_transition = now_ms() - 1;
     g.bs.due = now_ms() - 1;
     update_state();
     CHECK(g.bs.blocked == 0);
@@ -567,7 +578,7 @@ static void test_motionless_pen_keeps_block(void)
 {
     struct penstate s;
 
-    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    penstate_init(&s, 1000);
     s.tool_pen = 1;
     s.tool_reported_off = 1; /* proximity is polled, so silence means nothing */
     s.last_event = 1000;
@@ -584,12 +595,226 @@ static void test_motionless_pen_keeps_block(void)
     CHECK(penstate_update(&s, 60100, HOVER_IDLE_TOOL_MS, 8000) == 0);
 }
 
+/* helper: build a batch of events */
+static int mk(struct pevent *evs, int n, uint16_t type, uint16_t code, int32_t value)
+{
+    evs[n].type = type;
+    evs[n].code = code;
+    evs[n].value = value;
+    return n + 1;
+}
+
+/*
+ * Combined nodes: the filter has to (a) stop finger contacts from reaching
+ * Android, (b) leave the pen completely intact, and (c) cancel a finger contact
+ * that was already down when the pen arrived, or a key would stay "pressed" for
+ * the whole hover.
+ */
+static void test_filter_plan(void)
+{
+    struct filterdev f;
+    struct pevent in[16];
+    struct pevent out[64];
+    int n;
+    int i;
+    int saw_slot = 0;
+    int saw_cancel = 0;
+    int saw_syn = 0;
+    int saw_btn_touch_up = 0;
+
+    /* --- nothing suppressed: a finger goes straight through --- */
+    memset(&f, 0, sizeof f);
+    n = 0;
+    n = mk(in, n, EV_ABS, ABS_MT_SLOT, 0);
+    n = mk(in, n, EV_ABS, ABS_MT_TRACKING_ID, 7);
+    n = mk(in, n, EV_KEY, BTN_TOUCH, 1);
+    n = mk(in, n, EV_SYN, SYN_REPORT, 0);
+    CHECK(filter_plan(&f, in, n, 0, 0, out, (int)ARRAY_LEN(out)) == n);
+    CHECK(f.suppressing == 0);
+    CHECK(f.active[0] == 1);
+
+    /* --- pen arrives: that contact must be cancelled, then dropped --- */
+    n = 0;
+    n = mk(in, n, EV_ABS, ABS_MT_POSITION_X, 100);
+    n = mk(in, n, EV_KEY, BTN_TOUCH, 1);
+    n = mk(in, n, EV_SYN, SYN_REPORT, 0);
+    {
+        int m = filter_plan(&f, in, n, 1, 1, out, (int)ARRAY_LEN(out));
+
+        for (i = 0; i < m; i++) {
+            if (out[i].type == EV_ABS && out[i].code == ABS_MT_SLOT)
+                saw_slot = 1;
+            if (out[i].type == EV_ABS && out[i].code == ABS_MT_TRACKING_ID && out[i].value == -1)
+                saw_cancel = 1;
+            if (out[i].type == EV_SYN)
+                saw_syn = 1;
+            if (out[i].type == EV_KEY && out[i].code == BTN_TOUCH && out[i].value == 0)
+                saw_btn_touch_up = 1;
+        }
+        CHECK(saw_slot == 1);   /* the slot that was down is named ... */
+        CHECK(saw_cancel == 1); /* ... and released */
+        CHECK(saw_syn == 1);
+        CHECK(saw_btn_touch_up == 1); /* Android is told the finger came up */
+        CHECK(f.active[0] == 0);
+        CHECK(f.suppressing == 1);
+    }
+
+    /* --- while suppressed with the tool bit set, the pen goes through --- */
+    n = 0;
+    n = mk(in, n, EV_KEY, BTN_TOOL_PEN, 1);
+    n = mk(in, n, EV_ABS, ABS_X, 500);
+    n = mk(in, n, EV_ABS, ABS_PRESSURE, 900);
+    n = mk(in, n, EV_KEY, BTN_TOUCH, 1); /* the pen tip, not a finger */
+    n = mk(in, n, EV_SYN, SYN_REPORT, 0);
+    {
+        int m = filter_plan(&f, in, n, 1, 1, out, (int)ARRAY_LEN(out));
+
+        CHECK(m == n); /* everything survives */
+        for (i = 0; i < m; i++)
+            CHECK(!(out[i].type == EV_KEY && out[i].code == BTN_TOUCH && out[i].value == 0));
+    }
+
+    /* --- while suppressed without the tool bit, fingers are dropped --- */
+    n = 0;
+    n = mk(in, n, EV_ABS, ABS_MT_SLOT, 1);
+    n = mk(in, n, EV_ABS, ABS_MT_TRACKING_ID, 3);
+    n = mk(in, n, EV_ABS, ABS_X, 700);
+    n = mk(in, n, EV_KEY, BTN_TOUCH, 1);
+    n = mk(in, n, EV_KEY, BTN_TOOL_FINGER, 1);
+    n = mk(in, n, EV_SYN, SYN_REPORT, 0);
+    {
+        int m = filter_plan(&f, in, n, 1, 0, out, (int)ARRAY_LEN(out));
+
+        CHECK(m == 1); /* only the SYN gets through */
+        CHECK(out[0].type == EV_SYN);
+        CHECK(f.dropped > 0);
+        /* the slot was never allowed to become active */
+        CHECK(f.active[1] == 0);
+    }
+
+    /* --- pen leaves: fingers work again --- */
+    n = 0;
+    n = mk(in, n, EV_ABS, ABS_MT_SLOT, 0);
+    n = mk(in, n, EV_ABS, ABS_MT_TRACKING_ID, 9);
+    n = mk(in, n, EV_KEY, BTN_TOUCH, 1);
+    n = mk(in, n, EV_SYN, SYN_REPORT, 0);
+    {
+        int m = filter_plan(&f, in, n, 0, 0, out, (int)ARRAY_LEN(out));
+
+        CHECK(m == n);
+        CHECK(f.suppressing == 0);
+        CHECK(f.active[0] == 1);
+    }
+
+    /* --- never write past the caller's buffer --- */
+    {
+        struct pevent many[FILTER_PLAN_MAX + 40];
+
+        memset(&f, 0, sizeof f);
+        for (i = 0; i < (int)ARRAY_LEN(many); i++) {
+            many[i].type = EV_SYN;
+            many[i].code = SYN_REPORT;
+            many[i].value = 0;
+        }
+        CHECK(filter_plan(&f, many, (int)ARRAY_LEN(many), 0, 0, out, (int)ARRAY_LEN(out)) <=
+              (int)ARRAY_LEN(out));
+    }
+}
+
+/*
+ * Two pen nodes (digitiser + a Bluetooth pen, or a ROM that splits the pen
+ * across two devices): the block has to engage while *either* of them reports
+ * the pen, and the log has to say which one it was.
+ */
+static void test_multipen(void)
+{
+    char dir[] = "/tmp/palmguard_multipen_XXXXXX";
+
+    if (!mkdtemp(dir)) {
+        printf("mkdtemp failed\n");
+        exit(2);
+    }
+    memset(&g, 0, sizeof g);
+    cfg_defaults(&g.cfg);
+    g.dry_run = 1;
+    snprintf(g.state_dir, sizeof g.state_dir, "%s", dir);
+    g.root = "";
+    g.started = now_ms() - 1000;
+
+    snprintf(g.pens[0].name, sizeof g.pens[0].name, "sec_e-pen");
+    g.pens[0].fd = -1;
+    snprintf(g.pens[1].name, sizeof g.pens[1].name, "sec_bt_pen");
+    g.pens[1].fd = -1;
+    g.npens = 2;
+    snprintf(g.touch[0].name, sizeof g.touch[0].name, "fts_ts");
+    g.touch[0].fd = -1;
+    g.ntouch = 1;
+    penstate_init(&g.ps[0], now_ms());
+    penstate_init(&g.ps[1], now_ms());
+    g.pen_ready = 1;
+
+    update_state();
+    CHECK(g.near_state == 0);
+    CHECK(g.bs.blocked == 0);
+
+    /* only the second pen reports anything */
+    {
+        struct pevent e = ev_key(BTN_TOOL_PEN, 1);
+
+        penstate_feed(&g.ps[1], &e, now_ms());
+    }
+    update_state();
+    CHECK(g.near_state == 1);
+    CHECK(strstr(g.near_reason, "sec_bt_pen") != NULL); /* the log says which pen */
+    CHECK(g.bs.blocked == 1);
+
+    /* the first pen leaves again: the second one keeps the block up */
+    {
+        struct pevent e = ev_key(BTN_TOOL_PEN, 0);
+
+        penstate_feed(&g.ps[1], &e, now_ms());
+        penstate_feed(&g.ps[0], &e, now_ms());
+    }
+    g.near_transition = now_ms();
+    update_state();
+    CHECK(g.bs.blocked == 1); /* hysteresis still holding */
+}
+
+static void test_reasons(void)
+{
+    struct config c;
+    struct devcaps pen, keys;
+    char why[96];
+    enum devclass cls;
+
+    cfg_defaults(&c);
+    memset(&pen, 0, sizeof pen);
+    pen.tool_key = 1;
+    pen.tilt = 1;
+    cls = classify_dev_ex(&c, "/dev/input/event4", "sec_e-pen", &pen, why, sizeof why);
+    CHECK(cls == DEV_PEN);
+    CHECK(why[0] != '\0'); /* every decision carries a reason for the log */
+
+    memset(&keys, 0, sizeof keys);
+    cls = classify_dev_ex(&c, "/dev/input/event0", "gpio-keys", &keys, why, sizeof why);
+    CHECK(cls == DEV_OTHER);
+    CHECK(why[0] != '\0');
+
+    /* log_level = trace is accepted and means "log every event" */
+    CHECK(cfg_apply(&c, "log_level", "trace") == 0);
+    CHECK(c.log_level == LOG_TRACE);
+    CHECK(cfg_apply(&c, "log_level", "debug") == 0);
+    CHECK(c.log_level == LOG_DEBUG);
+    CHECK(cfg_apply(&c, "log_level", "nonsense") == 0);
+    CHECK(c.log_level == LOG_INFO); /* unknown values fall back, never go silent */
+}
+
 static void test_penstate_stale(void)
 {
     struct penstate s;
     struct pevent e;
 
-    penstate_init(&s, 1000, 400);
+    penstate_init(&s, 1000);
     e = ev_key(BTN_TOOL_PEN, 1);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 1000, 400, 8000) == 1);
@@ -597,7 +822,7 @@ static void test_penstate_stale(void)
     CHECK(penstate_update(&s, 9001, 400, 8000) == 0);
 
     /* but never while the tip is down */
-    penstate_init(&s, 1000, 400);
+    penstate_init(&s, 1000);
     e = ev_key(BTN_TOOL_PEN, 1);
     penstate_feed(&s, &e, 1000);
     e = ev_key(BTN_TOUCH, 1);
@@ -605,7 +830,7 @@ static void test_penstate_stale(void)
     CHECK(penstate_update(&s, 9001, 400, 8000) == 1);
 
     /* stale_release_ms = 0 disables the timeout */
-    penstate_init(&s, 1000, 400);
+    penstate_init(&s, 1000);
     e = ev_key(BTN_TOOL_PEN, 1);
     penstate_feed(&s, &e, 1000);
     CHECK(penstate_update(&s, 60000, 400, 0) == 1);
@@ -801,6 +1026,9 @@ int main(void)
     test_penstate_tool_keys();
     test_penstate_activity_fallback();
     test_penstate_stale();
+    test_filter_plan();
+    test_multipen();
+    test_reasons();
     test_tool_from_keybits();
     test_motionless_pen_keeps_block();
     test_hover_idle_window();

@@ -1,6 +1,6 @@
 id=palmrejectionfix
 name=Palm Rejection Fix (S Pen)
-version=1.2.0
-versionCode=12000
+version=1.3.0
+versionCode=13000
 author=Brick098TheFirst
-description=Blocks all finger touch input while an S Pen is hovering over the screen. Restores Samsung-style palm rejection on Galaxy tablets running custom ROMs (LineageOS and friends). Detects passive EMR and Bluetooth/Air S Pens.
+description=Blocks all finger touch input while an S Pen is hovering over the screen. Restores Samsung-style palm rejection on Galaxy tablets running custom ROMs (LineageOS and friends). Detects passive EMR and Bluetooth/Air S Pens. Logs which device and driver it found, why, and what it is doing.
