@@ -260,38 +260,6 @@ The theme follows the system by default and can be forced either way; both palet
 come from the same dynamic-colour seed on Android 12+, so it is a real light and dark
 app rather than an inverted one.
 
-## Opensung Notes
-
-The same APK also installs **Opensung Notes** - a second `MAIN`/`LAUNCHER` activity,
-so it has its own icon, its own window and its own task while the module still
-installs one APK (a second APK would need a second install path, a second signature
-and a second thing to break). It is laid out like Samsung Notes in Material 3:
-title, undo/redo and the overflow menu at the top; pen, highlighter, eraser, lasso,
-text, maths and page controls along the bottom.
-
-| Feature | State |
-| --- | --- |
-| Ink with real pen pressure | every sample keeps its pressure, so strokes taper |
-| Highlighter, eraser | yes |
-| Lasso select + delete | select strokes inside a dragged box, delete them together |
-| Undo / redo | 60 steps, per page |
-| Pages | add, duplicate, delete; A4, Letter, Square and 16:10 |
-| Templates | blank, ruled, grid, dotted |
-| Text boxes | add and delete |
-| Maths solver | expressions with per-step working, equations solved for the unknown; the answer can be inserted into the page |
-| Open a PDF as a note | every page rendered by the framework's `PdfRenderer` and stored inside the note as the page background, so the note keeps working even if the original file moves |
-| Storage | `/data/adb/opensung/notes`, one JSON per note plus an index, so notes survive the module reinstalling the app |
-
-The maths solver is a real parser and evaluator - implicit multiplication (`2x`,
-`3(x+1)`), functions (`sqrt`, `abs`, `sin`, `cos`, `tan`, `log`, `ln`, `exp`,
-`floor`, `ceil`, `round`), constants `pi` and `e` - with the result of every
-operation listed for arithmetic, an exact solution for anything linear, and bisection
-for the rest. No network, no ML, and it says so when it cannot solve something.
-
-Not there yet, and next: handwriting recognition (search a note by what is written),
-moving lasso selections, shapes and a straight-line/ruler tool, audio recording
-attached to a page, and export to PDF or PNG with root.
-
 ### The hover channel
 
 `opensungd` cannot ask Android "is the pen hovering", and the app cannot read the
