@@ -348,7 +348,7 @@ The icon is drawn by **opensung manager**, not by the daemon, and it only exists
 while the pen is actually hovering - there is nothing to see when the pen is away.
 So work down this list:
 
-1. **Is the app installed?** `The icon cannot exist without it.` Check with
+1. **Is the app installed?** There is no icon without it. Check with
    `dumpsys package dev.brick.opensung | grep versionCode`. If it is missing, the
    module build you flashed either predates the app (every release before 2.0.0
    has no `app/` inside) or the install lost a race with the package manager.
