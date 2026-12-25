@@ -8,7 +8,7 @@ import org.json.JSONObject
 data class Slot(
     /** "app", "screenshot", "key" (an Android key event) or "" for empty */
     val type: String = "",
-    /** package name for "app", the key name for "key" */
+    /** package name for "app", the key name for "key", evdev hex for "evdev" */
     val value: String = "",
     val label: String = "",
 )
@@ -18,7 +18,7 @@ enum class Gesture(val key: String, val title: String) {
     TAP("tap", "Tap"),
     DOUBLE("double", "Double tap"),
     TRIPLE("triple", "Triple tap"),
-    HOLD("hold", "Press and hold"),
+    HOLD("hold", "Hold"),
     ;
 
     companion object {
@@ -26,25 +26,47 @@ enum class Gesture(val key: String, val title: String) {
     }
 }
 
-/** The shapes the pointer can be drawn as, without any image file. */
-enum class PointerKind(val key: String, val title: String) {
+/** Light, dark, or whatever the system is doing. */
+enum class ThemeMode(val key: String, val title: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark"),
+    ;
+
+    companion object {
+        fun from(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+/** The drawn shapes the cursor overlay can install. */
+enum class CursorShape(val key: String, val title: String) {
     DOT("dot", "Dot"),
     RING("ring", "Ring"),
     CROSSHAIR("crosshair", "Crosshair"),
     CROSS("cross", "Cross"),
     SQUARE("square", "Square"),
-    IMAGE("image", "My image"),
     ;
 
     companion object {
-        fun from(key: String?): PointerKind =
-            entries.firstOrNull { it.key == key } ?: RING
+        fun from(key: String?): CursorShape = entries.firstOrNull { it.key == key } ?: DOT
+    }
+}
+
+/** Sizes are physical: the overlay ships one bitmap per density bucket. */
+enum class CursorSize(val key: String, val title: String, val dp: Int) {
+    S("s", "Small", 10),
+    M("m", "Medium", 14),
+    L("l", "Large", 20),
+    ;
+
+    companion object {
+        fun from(key: String?): CursorSize = entries.firstOrNull { it.key == key } ?: M
     }
 }
 
 /**
- * Everything the app owns: the icon, the pointer, the five menu slots, the four
- * pen-button gestures and the per-app exceptions.
+ * Everything the app owns: the icon, the five menu slots, the four pen-button
+ * gestures, the per-app exceptions, the cursor and the app's own theme.
  *
  * Kept in the module's state directory, not in app-private storage: the APK is
  * reinstalled by the module on every update and a re-signed update loses app data,
@@ -56,20 +78,17 @@ data class Prefs(
     val leftEdge: Boolean = false,
     val verticalFraction: Float = 0.5f,
     val slots: List<Slot> = defaultSlots(),
-    // --- hover pointer ---
-    val pointerEnabled: Boolean = false,
-    val pointerKind: PointerKind = PointerKind.RING,
-    val pointerSizeDp: Int = 28,
-    val pointerStrokeDp: Int = 2,
-    val pointerColor: Int = 0xFFFFFFFF.toInt(),
-    // --- pen button ---
-    val penButtonCode: Int = 0x14b,
     val penActions: Map<String, Slot> = emptyMap(),
-    // --- per-app exceptions ---
     val exemptPalm: List<String> = emptyList(),
     val exemptButton: List<String> = emptyList(),
+    /** follow the system, or force one of them */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val cursorShape: CursorShape = CursorShape.DOT,
+    val cursorSize: CursorSize = CursorSize.M,
 ) {
     fun action(gesture: Gesture): Slot = penActions[gesture.key] ?: Slot()
+
+    val mapped: Int get() = Gesture.entries.count { (penActions[it.key]?.type ?: "").isNotEmpty() }
 
     companion object {
         const val SLOT_COUNT = 5
@@ -124,15 +143,12 @@ object Store {
             .put("leftEdge", prefs.leftEdge)
             .put("verticalFraction", prefs.verticalFraction.toDouble())
             .put("slots", slotsJson(prefs.slots.take(Prefs.SLOT_COUNT)))
-            .put("pointerEnabled", prefs.pointerEnabled)
-            .put("pointerKind", prefs.pointerKind.key)
-            .put("pointerSizeDp", prefs.pointerSizeDp)
-            .put("pointerStrokeDp", prefs.pointerStrokeDp)
-            .put("pointerColor", prefs.pointerColor)
-            .put("penButtonCode", prefs.penButtonCode)
             .put("penActions", actions)
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
             .put("exemptButton", JSONArray(prefs.exemptButton))
+            .put("themeMode", prefs.themeMode.key)
+            .put("cursorShape", prefs.cursorShape.key)
+            .put("cursorSize", prefs.cursorSize.key)
             .toString(2)
     }
 
@@ -172,15 +188,12 @@ object Store {
             leftEdge = json.optBoolean("leftEdge", false),
             verticalFraction = json.optDouble("verticalFraction", 0.5).toFloat(),
             slots = slots.take(Prefs.SLOT_COUNT),
-            pointerEnabled = json.optBoolean("pointerEnabled", false),
-            pointerKind = PointerKind.from(json.optString("pointerKind")),
-            pointerSizeDp = json.optInt("pointerSizeDp", 28).coerceIn(8, 128),
-            pointerStrokeDp = json.optInt("pointerStrokeDp", 2).coerceIn(1, 12),
-            pointerColor = json.optInt("pointerColor", 0xFFFFFFFF.toInt()),
-            penButtonCode = json.optInt("penButtonCode", 0x14b),
             penActions = actions,
             exemptPalm = parseList(json, "exemptPalm"),
             exemptButton = parseList(json, "exemptButton"),
+            themeMode = ThemeMode.from(json.optString("themeMode")),
+            cursorShape = CursorShape.from(json.optString("cursorShape")),
+            cursorSize = CursorSize.from(json.optString("cursorSize")),
         )
     } catch (t: Throwable) {
         Prefs()

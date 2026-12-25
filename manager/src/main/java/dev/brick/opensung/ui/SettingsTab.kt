@@ -1,0 +1,96 @@
+package dev.brick.opensung.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import dev.brick.opensung.R
+import dev.brick.opensung.core.ThemeMode
+
+/** Appearance, diagnostics, credits. */
+@Composable
+fun SettingsTab(
+    state: ManagerState,
+    onTheme: (ThemeMode) -> Unit,
+    onShowTouches: (Boolean) -> Unit,
+    onRestartUi: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        SectionCard(title = "Appearance") {
+            ChipRow(
+                options = ThemeMode.entries.map { it.title },
+                selectedIndex = ThemeMode.entries.indexOf(state.prefs.themeMode),
+                onSelect = { onTheme(ThemeMode.entries[it]) },
+            )
+            ToggleRow(
+                title = "Show touches",
+                checked = state.showTouches,
+                onChange = onShowTouches,
+                detail = "The pen dot uses it. Finger dots are hidden by the overlay.",
+            )
+            NavRow(
+                title = "Restart the UI",
+                icon = painterResource(R.drawable.ic_restart),
+                onClick = onRestartUi,
+            )
+        }
+
+        SectionCard(title = "Status") {
+            StatusRow("Palm rejection", state.palmSummary())
+            StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")
+            StatusRow("Pen type", state.penClass())
+            StatusRow("Pen button", state.penButton())
+            StatusRow("Root", state.rootState.name.lowercase())
+            StatusRow("Overlay permission", if (state.canDraw) "granted" else "missing")
+            StatusRow(
+                "Cursor overlays",
+                if (state.cursorInstalled == 0) "none installed" else "${state.cursorInstalled} installed",
+            )
+            NavRow(title = "Refresh", onClick = onRefresh)
+        }
+
+        SectionCard(title = "About") {
+            Text(
+                text = "The pen cursor follows Kruger0/SPenCursorOverlay (MIT): the S Pen is " +
+                    "declared as a touchscreen in an input device file and the framework " +
+                    "hover dot is replaced with a resource overlay.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+            Text(
+                text = "Icons: Material Symbols (Apache 2.0). Built with an AI assistant; " +
+                    "tested on a Galaxy Tab S7 FE running LineageOS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+            Text(
+                text = "Source: github.com/Brick098TheFirst/PalmRejectionFix",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(label: String, value: String) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 5.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

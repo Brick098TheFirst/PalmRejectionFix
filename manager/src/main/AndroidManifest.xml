@@ -35,6 +35,24 @@
         </activity>
 
         <!--
+          Opensung Notes: a second MAIN/LAUNCHER activity, so it gets its own icon
+          and its own window while the module keeps installing and updating a
+          single APK.
+        -->
+        <activity
+            android:name=".notes.NotesActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="true"
+            android:icon="@drawable/ic_note"
+            android:label="@string/notes_name"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
           specialUse: the pen menu is not media, location, camera or a call, and
           Android 14+ demands a declared type. It needs no runtime permission.
         -->

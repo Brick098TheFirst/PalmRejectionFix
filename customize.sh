@@ -1,11 +1,15 @@
 #!/system/bin/sh
 # Magisk installer hook: runs while the module is being installed.
 #
-# Two jobs:
+# Four jobs:
 #   1. migrate an existing Palm Rejection Fix install to opensung, so the user
 #      config and the daemon state survive the rename;
-#   2. install the companion app (opensung manager) and give it the two grants
-#      it needs, so there is no first-run permission dance.
+#   2. install the companion app (opensung manager) and give it the grants it
+#      needs, so there is no first-run permission dance;
+#   3. declare the S Pen as a touchscreen, which is what makes the ROM draw a
+#      hover dot at all instead of the desktop mouse arrow;
+#   4. switch Show touches on, which the hover dot is gated on, and unpack the
+#      pen-cursor resource overlays build.sh embeds at the end of this file.
 #
 # This runs as root inside the Magisk installer, with $MODPATH pointing at the
 # module being installed.
@@ -93,7 +97,61 @@ else
     ui_print "- no companion app in this build: palm rejection only"
 fi
 
-# --- 3. sanity check on the daemon binary -------------------------------------
+# --- 3. the pen has to be a touchscreen, not a mouse --------------------------
+#
+# On AOSP the hover dot comes from inputflinger (PointerChoreographer), which only
+# does anything for a stylus event. A pen that the ROM classifies as an external
+# pointer gets a desktop arrow instead, so the device has to be declared as a
+# touchscreen in an input device configuration file. The file is named after the
+# device, so the names are read from the kernel rather than assumed.
+install_pen_idc() {
+    IDC_DIR="$MODPATH/system/usr/idc"
+    mkdir -p "$IDC_DIR" 2>/dev/null || return 1
+    NAMES=/data/local/tmp/opensung.idc.names
+    awk -F'"' '/^N: Name=/ {print $2}' /proc/bus/input/devices >"$NAMES" 2>/dev/null
+    COUNT=0
+    while IFS= read -r NAME; do
+        [ -n "$NAME" ] || continue
+        LOWER=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z')
+        case "$LOWER" in
+            *pen*|*stylus*|*wacom*|*digitizer*) ;;
+            *) continue ;;
+        esac
+        SAFE=$(printf '%s' "$NAME" | tr ' /' '__')
+        {
+            echo "# Opensung: the S Pen is a stylus, not a mouse."
+            echo "# As an external pointer the ROM draws the desktop arrow, and the"
+            echo "# hover dot (PointerIcon TYPE_SPOT_HOVER) never appears."
+            echo "touch.deviceType = touchScreen"
+            echo "touch.orientationAware = 1"
+            echo "device.internal = 1"
+        } > "$IDC_DIR/$SAFE.idc"
+        COUNT=$((COUNT + 1))
+    done < "$NAMES"
+    rm -f "$NAMES"
+    if [ "$COUNT" -eq 0 ]; then
+        # the name every Samsung kernel uses; harmless on a device that has none
+        printf 'touch.deviceType = touchScreen\ntouch.orientationAware = 1\ndevice.internal = 1\n' \
+            > "$IDC_DIR/sec_e-pen.idc"
+        ui_print "- pen input file written for sec_e-pen (no pen device seen at install time)"
+    else
+        ui_print "- $COUNT pen input file(s) written: the S Pen is now a stylus, not a mouse"
+    fi
+}
+
+install_pen_idc
+
+# The hover dot is gated on Show touches: inputflinger uses
+#   mShowTouches ? TYPE_SPOT_HOVER : TYPE_NOT_SPECIFIED
+# The cursor overlay makes the matching finger dot transparent, so this gives the
+# pen dot without painting a dot under every finger.
+if settings put system show_touches 1 2>/dev/null; then
+    ui_print "- Show touches on (the pen hover dot needs it, finger dots are hidden)"
+else
+    ui_print "! could not enable Show touches - the pen dot will not appear"
+fi
+
+# --- 4. sanity check on the daemon binary -------------------------------------
 case "$(getprop ro.product.cpu.abi)" in
     arm64*) ABI=arm64-v8a ;;
     armeabi*) ABI=armeabi-v7a ;;

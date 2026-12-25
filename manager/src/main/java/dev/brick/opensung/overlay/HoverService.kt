@@ -19,9 +19,7 @@ import dev.brick.opensung.R
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Gesture
-import dev.brick.opensung.core.ModuleConfig
 import dev.brick.opensung.core.PenButton
-import dev.brick.opensung.core.Pointer
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Screenshot
 import dev.brick.opensung.core.Slot
@@ -29,52 +27,43 @@ import dev.brick.opensung.core.Store
 import kotlin.concurrent.thread
 
 /**
- * Keeps the pen icon on screen, draws the hover pointer and runs the pen button.
+ * Keeps the pen icon and the floating menu, and runs the pen-button gestures.
  *
- * The icon is visible all the time - that is what the user asked for, and it is
- * what makes it a predictable target. It hides [HIDE_AFTER_MS] after the pen
- * stops hovering, so it is out of the way while fingers are drawing, and it comes
- * straight back on the next hover.
+ * One rule decides whether the icon is on screen: it is visible while the pen is in
+ * range or for [HIDE_AFTER_MS] after anything last happened - a hover, a tap on the
+ * icon, picking a menu entry. Every path feeds the same `lastActivity`, so taking the
+ * pen away right after using the menu no longer hides the icon instantly while
+ * hovering does something different: there is only one timer.
  *
  * The daemon is still the only thing that knows the pen is up, so its heartbeat is
- * what drives that: when the broadcasts stop for [HEARTBEAT_TIMEOUT_MS] the pen is
- * treated as gone and the hide timer starts. A dead daemon therefore leaves the
- * screen clean within ten seconds.
+ * what drives the "in range" part; when the broadcasts stop for
+ * [HEARTBEAT_TIMEOUT_MS] the pen is treated as gone and the same timer takes over.
  */
 class HoverService : Service() {
 
     private lateinit var overlay: HoverOverlay
-    private lateinit var pointer: PointerLayer
     private val handler = Handler(Looper.getMainLooper())
 
-    private var stream: PointerStream? = null
     private var prefsCache = Prefs()
-    private var penName = ""
-
     private var lastPing = 0L
     private var penNear = false
 
-    private val hideAfterHover = Runnable {
-        overlay.hideMenu()
-        overlay.hideIcon()
-    }
+    /** When anything last happened, in elapsed-realtime-ish millis. */
+    private var lastActivity = 0L
 
-    private val heartbeat = object : Runnable {
+    private val tick = object : Runnable {
         override fun run() {
-            val stale = System.currentTimeMillis() - lastPing > HEARTBEAT_TIMEOUT_MS
-            if (penNear && stale) {
-                // the pen left without a "not near" broadcast, or the daemon died
-                penNear = false
-                scheduleHide()
-            }
-            handler.postDelayed(this, HEARTBEAT_TICK_MS)
+            val now = System.currentTimeMillis()
+            if (lastPing > 0 && now - lastPing > HEARTBEAT_TIMEOUT_MS) penNear = false
+            updateIcon(now)
+            handler.postDelayed(this, TICK_MS)
         }
     }
 
     /**
      * Per-app exceptions are decided against the app that is in front *now*, so the
-     * foreground package has to be published while the service runs. It only hits
-     * root when the app actually changes.
+     * foreground package is published while the service runs. It only hits root when
+     * the app actually changes.
      */
     private val foregroundTick = object : Runnable {
         override fun run() {
@@ -88,36 +77,31 @@ class HoverService : Service() {
         super.onCreate()
         isRunning = true
         overlay = HoverOverlay(this)
-        pointer = PointerLayer(this)
         overlay.onAction = ::perform
+        overlay.onIconTapped = { lastActivity = System.currentTimeMillis() }
+        overlay.onMenuClosed = { lastActivity = System.currentTimeMillis() }
         startInForeground()
-        handler.postDelayed(heartbeat, HEARTBEAT_TICK_MS)
+        handler.post(tick)
         handler.postDelayed(foregroundTick, FOREGROUND_TICK_MS)
-        // the icon is part of the furniture: show it as soon as the service runs
-        if (canDraw(this)) {
-            showIcon()
-            syncPointer()
-        }
+        applyPrefs()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_HOVER -> {
                 val near = intent.getIntExtra(EXTRA_NEAR, 0) == 1
-                lastPing = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                lastPing = now
+                lastActivity = now
                 penNear = near
-                if (near) {
-                    if (!overlay.iconVisible) showIcon() else cancelHide()
-                } else {
-                    // the pen left: close the menu at once, fade the icon out later
-                    overlay.hideMenu()
-                    scheduleHide()
-                }
+                if (!near) overlay.hideMenu()
+                updateIcon(now)
             }
 
             ACTION_RELOAD -> applyPrefs()
 
             ACTION_PENBUTTON -> {
+                lastActivity = System.currentTimeMillis()
                 Gesture.from(intent.getStringExtra(EXTRA_GESTURE))?.let(::runGesture)
             }
         }
@@ -126,11 +110,8 @@ class HoverService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        handler.removeCallbacks(heartbeat)
-        handler.removeCallbacks(hideAfterHover)
+        handler.removeCallbacks(tick)
         handler.removeCallbacks(foregroundTick)
-        stopStream()
-        pointer.destroy()
         overlay.destroy()
         super.onDestroy()
     }
@@ -139,25 +120,18 @@ class HoverService : Service() {
 
     // --- icon -----------------------------------------------------------------
 
-    private fun scheduleHide() {
-        handler.removeCallbacks(hideAfterHover)
-        handler.postDelayed(hideAfterHover, HIDE_AFTER_MS)
-    }
-
-    private fun cancelHide() {
-        handler.removeCallbacks(hideAfterHover)
-    }
-
-    /** Show the icon now, unless the user switched it off. */
-    private fun showIcon() {
-        cancelHide()
-        thread(name = "prefs") {
-            val prefs = Store.load(this)
-            prefsCache = prefs
-            handler.post {
-                overlay.update(prefs)
-                if (prefs.iconEnabled) overlay.showIcon()
-            }
+    /**
+     * The whole visibility rule, in one place: in range, or recently used.
+     * An open menu keeps its own window, so the icon stays out of the way until it
+     * closes and the timer starts again.
+     */
+    private fun updateIcon(now: Long) {
+        if (overlay.menuVisible) return
+        val keep = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
+        if (keep) {
+            if (!overlay.iconVisible) overlay.showIcon()
+        } else if (overlay.iconVisible) {
+            overlay.hideIcon()
         }
     }
 
@@ -169,62 +143,22 @@ class HoverService : Service() {
             prefsCache = prefs
             handler.post {
                 overlay.update(prefs)
-                if (prefs.iconEnabled) {
-                    if (!overlay.iconVisible) overlay.showIcon()
-                } else {
+                if (!prefs.iconEnabled) {
                     overlay.hideMenu()
                     overlay.hideIcon()
+                } else {
+                    lastActivity = System.currentTimeMillis()
+                    updateIcon(lastActivity)
                 }
-                syncPointerNow(prefs)
             }
         }
     }
 
-    // --- pointer --------------------------------------------------------------
-
-    private fun syncPointer() {
-        thread(name = "pointer") {
-            Store.invalidate()
-            val prefs = Store.load(this)
-            prefsCache = prefs
-            val bitmap = if (prefs.pointerEnabled) Pointer.bitmap(this, prefs) else null
-            handler.post { syncPointerNow(prefs, bitmap) }
-        }
-    }
-
-    private fun syncPointerNow(prefs: Prefs, bitmap: android.graphics.Bitmap? = null) {
-        if (!prefs.pointerEnabled || !canDraw(this)) {
-            stopStream()
-            pointer.hide()
-            return
-        }
-        val image = bitmap ?: Pointer.bitmap(this, prefs)
-        if (!pointer.visible) pointer.show(image) else pointer.setBitmap(image)
-        startStream()
-    }
-
-    private fun startStream() {
-        if (stream?.isRunning == true) return
-        val newStream = PointerStream(
-            binary = ModuleConfig.binary(),
-            onPoint = { x, y, _, inRange ->
-                handler.post { pointer.move(x, y, inRange) }
-            },
-            onDevice = { name -> penName = name },
-        )
-        newStream.start()
-        stream = newStream
-    }
-
-    private fun stopStream() {
-        stream?.stop()
-        stream = null
-    }
-
     // --- actions --------------------------------------------------------------
 
-    /** A tapped menu entry: launch an app or take a screenshot. */
+    /** A tapped menu entry: launch an app, take a screenshot, or send a key. */
     private fun perform(slot: Slot) {
+        lastActivity = System.currentTimeMillis()
         when (slot.type) {
             "app" -> if (!Apps.launch(this, slot.value)) {
                 toast("Cannot open ${slot.label.ifBlank { slot.value }}")
@@ -283,7 +217,7 @@ class HoverService : Service() {
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pen)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Pen menu ready")
+            .setContentText(getString(R.string.notification_text))
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
@@ -314,7 +248,7 @@ class HoverService : Service() {
 
         private const val CHANNEL_ID = "hover"
         private const val NOTIFICATION_ID = 41
-        private const val HEARTBEAT_TICK_MS = 1000L
+        private const val TICK_MS = 1000L
         private const val FOREGROUND_TICK_MS = 2000L
 
         /**

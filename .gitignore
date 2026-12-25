@@ -10,3 +10,6 @@ manager/local.properties
 # the packed module, produced by build.sh
 opensung-*.zip
 PalmRejectionFix-*.zip
+
+# generated: cursor overlay sources, compiled overlays, zip staging
+build/

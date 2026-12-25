@@ -49,48 +49,131 @@ $ZIG cc $CFLAGS -target arm-linux-musleabihf -static -fno-pie -no-pie -s \
 
 chmod 755 bin/arm64-v8a/opensungd bin/armeabi-v7a/opensungd
 
+echo "==> pen cursor overlays"
+# The pen cursor is a resource overlay on the framework (tools/make_cursors.py
+# explains why nothing else can work). Sources are generated here and compiled with
+# the Android SDK's aapt2 when it is available; the APKs then travel inside the
+# *packaged* customize.sh as base64, because a module zip may only contain the
+# files the release job knows how to repack, and customize.sh is one of them.
+if command -v python3 >/dev/null 2>&1; then
+    python3 tools/make_cursors.py >/dev/null
+fi
+if ! sh ci/cursors.sh; then
+    if [ -n "${CI:-}" ]; then
+        echo "::error::the pen cursor overlays could not be built"
+        exit 1
+    fi
+    echo "    (cursor overlays skipped: no Android SDK here)"
+fi
+CURSOR_APKS=$(ls build/cursor-apks/*.apk 2>/dev/null | wc -l | tr -d ' ')
+
 echo "==> packing ${ZIP}"
 rm -f "$ZIP"
-# customize.sh is required (it migrates an old install); the companion app is
-# optional, so a build without it is still a valid module
-EXTRA=""
-[ -f customize.sh ] && EXTRA="$EXTRA customize.sh"
+
+# Everything goes through a staging directory: the packaged customize.sh differs
+# from the one in the repo (it carries the cursor overlays), and keeping that
+# difference inside build/ means a build never modifies a tracked file.
+STAGE=build/stage
+rm -rf "$STAGE"
+mkdir -p "$STAGE/bin/arm64-v8a" "$STAGE/bin/armeabi-v7a"
+cp -f module.prop service.sh action.sh uninstall.sh "$STAGE"/
+cp -rf config "$STAGE"/config
+cp -f bin/arm64-v8a/opensungd "$STAGE/bin/arm64-v8a/opensungd"
+cp -f bin/armeabi-v7a/opensungd "$STAGE/bin/armeabi-v7a/opensungd"
+cp -f customize.sh "$STAGE"/customize.sh
+chmod 755 "$STAGE"/*.sh "$STAGE"/bin/*/opensungd 2>/dev/null
 
 # The module carries exactly one app file, app/opensung-manager.apk. Copy it out
 # of the Gradle output so `app/` never leaks sources into the zip.
 APK_SRC=$(ls -1 manager/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
 if [ -n "$APK_SRC" ]; then
-    mkdir -p app
-    cp -f "$APK_SRC" app/opensung-manager.apk
-    chmod 644 app/opensung-manager.apk
-    EXTRA="$EXTRA app/opensung-manager.apk"
-    echo "    app: $(wc -c < app/opensung-manager.apk) bytes"
+    mkdir -p "$STAGE/app"
+    cp -f "$APK_SRC" "$STAGE/app/opensung-manager.apk"
+    chmod 644 "$STAGE/app/opensung-manager.apk"
 elif [ -f app/opensung-manager.apk ]; then
-    EXTRA="$EXTRA app/opensung-manager.apk"
-    echo "    app: prebuilt app/opensung-manager.apk"
+    mkdir -p "$STAGE/app"
+    cp -f app/opensung-manager.apk "$STAGE/app/opensung-manager.apk"
+fi
+if [ -f "$STAGE/app/opensung-manager.apk" ]; then
+    echo "    app: $(wc -c < "$STAGE/app/opensung-manager.apk") bytes"
 else
     echo "    app: none (module is palm rejection only)"
 fi
-if command -v zip >/dev/null 2>&1; then
-    zip -q -r "$ZIP" module.prop service.sh uninstall.sh action.sh config bin $EXTRA
+
+if [ "$CURSOR_APKS" -gt 0 ]; then
+    python3 - "$STAGE/customize.sh" build/cursor-apks <<'PYEMBED'
+import base64
+import pathlib
+import sys
+
+target = pathlib.Path(sys.argv[1])
+apks = sorted(pathlib.Path(sys.argv[2]).glob("*.apk"))
+lines = [
+    "",
+    "# --- pen cursor overlays ----------------------------------------------------",
+    "# Appended by build.sh, not present in the repo copy.",
+    "#",
+    "# A resource overlay has to be a compiled APK and nothing on the device can",
+    "# compile one, so the build carries them here as base64 and this unpacks them",
+    "# into system/overlay/ - a path the overlay manager scans at boot, because only",
+    "# preinstalled overlays may replace framework resources.",
+    "unpack_cursors() {",
+    '    DIR="$MODPATH/system/overlay"',
+    '    mkdir -p "$DIR" || return 1',
+    '    command -v base64 >/dev/null 2>&1 || return 1',
+    '    cd "$DIR" || return 1',
+]
+for apk in apks:
+    blob = base64.b64encode(apk.read_bytes()).decode()
+    lines.append("    base64 -d > '%s' <<'CURSOR_APK_EOF'" % apk.name)
+    lines += [blob[i:i + 76] for i in range(0, len(blob), 76)]
+    lines.append("CURSOR_APK_EOF")
+lines += [
+    "    chmod 644 ./*.apk 2>/dev/null",
+    "    return 0",
+    "}",
+    "if unpack_cursors; then",
+    '    ui_print "- %d pen cursor shapes installed"' % len(apks),
+    "else",
+    '    ui_print "! no pen cursor shapes: the dot will be the stock AOSP one"',
+    "fi",
+]
+target.write_text(target.read_text() + "\n".join(lines) + "\n")
+print("    cursors: %d overlays embedded in customize.sh" % len(apks))
+PYEMBED
 else
-    python3 - "$ZIP" <<'PY'
-import os, stat, sys, zipfile
-out = sys.argv[1]
-files = ["module.prop", "service.sh", "uninstall.sh", "action.sh"]
-for extra in ("customize.sh", os.path.join("app", "opensung-manager.apk")):
-    if os.path.isfile(extra):
-        files.append(extra)
-for base in ("config", "bin"):
-    for root, _dirs, names in os.walk(base):
-        files += [os.path.join(root, n) for n in names]
+    echo "    cursors: none (no Android SDK here; CI embeds them)"
+fi
+
+MEMBERS="module.prop service.sh action.sh uninstall.sh customize.sh config bin"
+[ -f "$STAGE/app/opensung-manager.apk" ] && MEMBERS="$MEMBERS app"
+
+HERE=$(pwd)
+if command -v zip >/dev/null 2>&1; then
+    ( cd "$STAGE" && zip -q -r "$HERE/$ZIP" $MEMBERS )
+else
+    python3 - "$ZIP" "$STAGE" $MEMBERS <<'PYZIP'
+import os
+import sys
+import zipfile
+
+out, stage, members = sys.argv[1], sys.argv[2], sys.argv[3:]
+files = []
+for member in members:
+    path = os.path.join(stage, member)
+    if os.path.isfile(path):
+        files.append(member)
+    else:
+        for root, _dirs, names in os.walk(path):
+            for name in names:
+                files.append(os.path.relpath(os.path.join(root, name), stage))
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-    for f in files:
-        st = os.stat(f)
-        info = zipfile.ZipInfo(f)
+    for name in files:
+        st = os.stat(os.path.join(stage, name))
+        info = zipfile.ZipInfo(name)
         info.external_attr = (st.st_mode & 0xFFFF) << 16
         info.compress_type = zipfile.ZIP_DEFLATED
-        z.writestr(info, open(f, "rb").read())
-PY
+        z.writestr(info, open(os.path.join(stage, name), "rb").read())
+PYZIP
 fi
 echo "    $(wc -c < "$ZIP") bytes: $(ls -l "$ZIP" | tr -s ' ' | cut -d' ' -f9)"

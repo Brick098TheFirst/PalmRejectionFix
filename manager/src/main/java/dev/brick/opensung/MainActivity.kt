@@ -8,8 +8,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -18,14 +16,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
+import dev.brick.opensung.core.Cursor
+import dev.brick.opensung.core.CursorShape
+import dev.brick.opensung.core.CursorSize
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
-import dev.brick.opensung.core.PenButton
-import dev.brick.opensung.core.Pointer
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
+import dev.brick.opensung.core.ThemeMode
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
@@ -33,17 +33,13 @@ import dev.brick.opensung.ui.ExceptionsScreen
 import dev.brick.opensung.ui.ManagerScreen
 import dev.brick.opensung.ui.ManagerState
 import dev.brick.opensung.ui.OpensungTheme
-import dev.brick.opensung.ui.PenButtonScreen
-import dev.brick.opensung.ui.PointerScreen
 import dev.brick.opensung.ui.RootState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Which sub-screen is open, if any. */
+/** Which dialog is open, if any. */
 private sealed interface Screen {
-    data object Pointer : Screen
-    data object Buttons : Screen
     data object Exceptions : Screen
     data class SlotPicker(val index: Int) : Screen
     data class ActionPickerFor(val gesture: Gesture) : Screen
@@ -52,42 +48,23 @@ private sealed interface Screen {
 }
 
 /**
- * The manager, and nothing else: every slow thing (root, files, package list)
- * runs off the main thread and lands back on it as state.
+ * The manager, and nothing else: every slow thing (root, files, package list) runs
+ * off the main thread and lands back on it as state.
  */
 class MainActivity : ComponentActivity() {
 
     private var state by mutableStateOf(ManagerState())
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
-    // a plain var would not trigger recomposition
     private var screen by mutableStateOf<Screen?>(null)
-    private var calibrating by mutableStateOf(false)
-    private var calibrateMessage by mutableStateOf<String?>(null)
-
-    private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { Pointer.saveImage(this@MainActivity, uri) }
-            if (ok) {
-                savePrefs(
-                    state.prefs.copy(pointerKind = dev.brick.opensung.core.PointerKind.IMAGE, pointerEnabled = true)
-                )
-                toast("Pointer image saved")
-            } else {
-                toast("That file is not an image the app can read")
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // No permission dialogs: the module installs this app with -g and grants
         // SYSTEM_ALERT_WINDOW / START_FOREGROUND / GET_USAGE_STATS through appops as
-        // root, so the overlay, the notification and the foreground detection are
-        // already allowed here.
+        // root. The overlay button only exists for an APK sideloaded by hand.
         setContent {
-            OpensungTheme {
+            OpensungTheme(mode = state.prefs.themeMode) {
                 ManagerScreen(
                     state = state,
                     onTogglePalmRejection = ::setPalmRejection,
@@ -95,32 +72,19 @@ class MainActivity : ComponentActivity() {
                     onEdge = { left -> savePrefs(state.prefs.copy(leftEdge = left)) },
                     onPosition = { fraction -> savePrefs(state.prefs.copy(verticalFraction = fraction)) },
                     onSlotClick = ::openPicker,
-                    onClearSlot = { index -> clearSlot(index) },
+                    onClearSlot = ::clearSlot,
                     onRefresh = { refresh() },
                     onRequestOverlay = ::requestOverlay,
                     onStartService = { startHoverService() },
-                    onOpenPointer = { screen = Screen.Pointer },
-                    onOpenButtons = { screen = Screen.Buttons },
                     onOpenExceptions = { screen = Screen.Exceptions },
+                    onCursor = ::setCursor,
+                    onRestartUi = { restartUi() },
+                    onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
+                    onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
+                    onShowTouches = ::setShowTouches,
                 )
 
                 when (val current = screen) {
-                    Screen.Pointer -> PointerScreen(
-                        prefs = state.prefs,
-                        onChange = { savePrefs(it) },
-                        onPickImage = { pickImage.launch(arrayOf("image/*")) },
-                        onDismiss = { screen = null },
-                    )
-
-                    Screen.Buttons -> PenButtonScreen(
-                        prefs = state.prefs,
-                        calibrating = calibrating,
-                        calibrateMessage = calibrateMessage,
-                        onCalibrate = { calibrate() },
-                        onEditAction = { gesture -> screen = Screen.ActionPickerFor(gesture) },
-                        onDismiss = { screen = null },
-                    )
-
                     Screen.Exceptions -> ExceptionsScreen(
                         prefs = state.prefs,
                         onChange = { savePrefs(it) },
@@ -133,10 +97,10 @@ class MainActivity : ComponentActivity() {
                         current = state.prefs.action(current.gesture),
                         onPick = { slot ->
                             setPenAction(current.gesture, slot)
-                            screen = Screen.Buttons
+                            screen = null
                         },
                         onPickApp = { screen = Screen.GestureApp(current.gesture) },
-                        onDismiss = { screen = Screen.Buttons },
+                        onDismiss = { screen = null },
                     )
 
                     is Screen.GestureApp -> AppPicker(
@@ -146,9 +110,9 @@ class MainActivity : ComponentActivity() {
                                 current.gesture,
                                 Slot(type = "app", value = entry.pkg, label = entry.label),
                             )
-                            screen = Screen.Buttons
+                            screen = null
                         },
-                        onDismiss = { screen = Screen.Buttons },
+                        onDismiss = { screen = null },
                     )
 
                     is Screen.ExemptApp -> AppPicker(
@@ -171,21 +135,6 @@ class MainActivity : ComponentActivity() {
 
                     null -> Unit
                 }
-
-                if (calibrating) {
-                    AlertDialog(
-                        onDismissRequest = { },
-                        title = { Text("Listening for the button") },
-                        text = {
-                            Text(
-                                "Hover the S Pen over the screen and press its side button " +
-                                    "once. The app learns which key it sends, which is what makes " +
-                                    "the remapping work on any pen."
-                            )
-                        },
-                        confirmButton = { },
-                    )
-                }
             }
         }
     }
@@ -202,15 +151,18 @@ class MainActivity : ComponentActivity() {
             val fresh = withContext(Dispatchers.IO) {
                 Store.invalidate()
                 val prefs = Store.load(this@MainActivity)
-                val status = ModuleConfig.status()
+                val cursor = Cursor.snapshot()
                 ManagerState(
                     enabled = ModuleConfig.enabled(),
                     prefs = prefs,
-                    status = status,
+                    status = ModuleConfig.status(),
                     daemonRunning = ModuleConfig.daemonRunning(),
                     canDraw = HoverService.canDraw(this@MainActivity),
                     rootState = if (Root.available()) RootState.Granted else RootState.Denied,
                     serviceRunning = HoverService.isRunning,
+                    cursorEnabled = cursor.enabled,
+                    cursorInstalled = cursor.installed.size,
+                    showTouches = cursor.showTouches,
                 )
             }
             state = fresh
@@ -275,27 +227,28 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    // --- pen button -----------------------------------------------------------
+    // --- cursor and appearance ------------------------------------------------
 
-    private fun calibrate() {
-        calibrating = true
-        calibrateMessage = null
+    private fun setCursor(shape: CursorShape, size: CursorSize) {
+        savePrefs(state.prefs.copy(cursorShape = shape, cursorSize = size))
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { PenButton.calibrate() }
-            calibrating = false
-            val code = result.code
-            if (code == null) {
-                calibrateMessage = "No button press seen. Hover the pen over the screen " +
-                    "and press the side button while it listens."
-            } else {
-                val saved = withContext(Dispatchers.IO) { PenButton.saveCode(code, cacheDir) }
-                calibrateMessage = if (saved) {
-                    "Learned 0x%x - the daemon now listens for that key".format(code)
-                } else {
-                    "Learned 0x%x but config.conf could not be written".format(code)
-                }
-                savePrefs(state.prefs.copy(penButtonCode = code))
-            }
+            val ok = withContext(Dispatchers.IO) { Cursor.apply(shape, size) }
+            if (!ok) toast("That cursor overlay is not in this build")
+            refresh()
+        }
+    }
+
+    private fun restartUi() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Cursor.restartUi() }
+        }
+    }
+
+    private fun setShowTouches(on: Boolean) {
+        state = state.copy(showTouches = on)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Cursor.setShowTouches(on) }
+            refresh()
         }
     }
 

@@ -3,30 +3,14 @@ package dev.brick.opensung.core
 import android.content.Context
 
 /**
- * The S Pen's side button.
+ * What the pen button runs.
  *
- * The button is one evdev key, and which key depends on the pen: BTN_STYLUS on
- * almost every EMR pen, but a BT pen or an aftermarket stylus can send something
- * else. Rather than guess, the daemon is asked to listen for the real press and
- * report the code - that is the "hover and press it" calibration.
+ * Which key *is* the button is the daemon's business: it watches every key the pen
+ * sends, recognises the known stylus button codes and adopts anything else, and
+ * reports the result in the status file - so there is nothing to calibrate here.
+ * This class only carries out the actions the user mapped.
  */
 object PenButton {
-
-    data class Calibration(val code: Int?, val log: String)
-
-    /** Ask the daemon to listen for the next button press (blocks for up to ~25 s). */
-    fun calibrate(): Calibration {
-        val result = Root.su("${ModuleConfig.binary()} -B 2>&1")
-        val code = result.out.lineSequence()
-            .map { it.trim() }
-            .lastOrNull { it.isNotEmpty() && it.all { ch -> ch.isDigit() } }
-            ?.toIntOrNull()
-        return Calibration(code, result.out.trim())
-    }
-
-    /** Write the learned code into config.conf, so the daemon remaps that key. */
-    fun saveCode(code: Int, cacheDir: java.io.File): Boolean =
-        ModuleConfig.setValue("pen_button_code", if (code == 0) "off" else "0x%x".format(code), cacheDir)
 
     /**
      * Run whatever the user mapped to this gesture. Returns a short message for the

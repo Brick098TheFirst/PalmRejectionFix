@@ -69,6 +69,24 @@ install_app() {
 mkdir -p "$STATE"
 chmod 700 "$STATE" 2>/dev/null
 
+# The hover dot only exists while Show touches is on, and the cursor overlay hides
+# the finger dot that comes with it, so this is part of the feature, not a change
+# made behind the user's back.
+settings put system show_touches 1 2>/dev/null
+
+# Enable one cursor overlay if none is enabled yet. Overlay state persists across
+# reboots, so this normally does nothing after the first boot - it is here so a
+# fresh flash gets a dot without opening the app.
+if command -v cmd >/dev/null 2>&1; then
+    if ! cmd overlay list --user 0 2>/dev/null | grep -q '^\[x\].*opensung\.cursor'; then
+        if cmd overlay enable --user 0 opensung.cursor.dot.m >>"$LOG" 2>&1; then
+            log "info: cursor overlay enabled (dot, medium)"
+        else
+            log "warning: no cursor overlay could be enabled - is system/overlay missing from this build?"
+        fi
+    fi
+fi
+
 [ -f "$CONF" ] || cp -f "$MODDIR/config/default.conf" "$CONF"
 
 # pick the binary that matches the device ABI
