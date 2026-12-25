@@ -355,13 +355,15 @@ static void test_status_file(void)
     write_status();
     snprintf(path, sizeof path, "%s/status", dir);
     CHECK(read_file_text(path, buf, sizeof buf) == 0);
-    CHECK(strstr(buf, "version=1.1.0") != NULL);
+    CHECK(strstr(buf, "version=1.2.0") != NULL);
     CHECK(strstr(buf, "state=blocking") != NULL);
     CHECK(strstr(buf, "pen_class=passive emr pen") != NULL);
     CHECK(strstr(buf, "pen_device=sec_e-pen") != NULL);
     CHECK(strstr(buf, "touch_devices=fts_ts (/dev/input/event11) [grabbed]") != NULL);
     CHECK(strstr(buf, "swallowed_touch_events=42") != NULL);
     CHECK(strstr(buf, "blocks=3") != NULL);
+    CHECK(strstr(buf, "grab_selftest=") != NULL);
+    CHECK(strstr(buf, "not_blocking_because=-") != NULL);
     memset(&g, 0, sizeof g);
     cfg_defaults(&g.cfg);
 }
@@ -507,6 +509,81 @@ static void test_update_state_flow(void)
     cfg_defaults(&g.cfg);
 }
 
+/*
+ * Proximity straight from the kernel's key state. This is the signal that makes
+ * a motionless hovering pen work, so it is pinned down for every shape: the
+ * digitiser's tool key, the eraser, and a tip that is on the glass.
+ */
+static void kbit_set(unsigned long *bits, int bit)
+{
+    bits[bit / (8 * sizeof(unsigned long))] |= 1UL << (bit % (8 * sizeof(unsigned long)));
+}
+
+static void test_tool_from_keybits(void)
+{
+    unsigned long keyb[BIT_LONGS(KEY_CNT)];
+
+    memset(keyb, 0, sizeof keyb);
+    CHECK(tool_from_keybits(keyb) == 0);
+
+    memset(keyb, 0, sizeof keyb);
+    kbit_set(keyb, BTN_TOOL_PEN);
+    CHECK(tool_from_keybits(keyb) == 1);
+
+    memset(keyb, 0, sizeof keyb);
+    kbit_set(keyb, BTN_TOOL_RUBBER);
+    CHECK(tool_from_keybits(keyb) == 1);
+
+    memset(keyb, 0, sizeof keyb);
+    kbit_set(keyb, BTN_TOUCH);
+    CHECK(tool_from_keybits(keyb) == 1);
+
+    /* keys that have nothing to do with proximity must not count */
+    memset(keyb, 0, sizeof keyb);
+    kbit_set(keyb, BTN_STYLUS);
+    kbit_set(keyb, KEY_VOLUMEUP);
+    CHECK(tool_from_keybits(keyb) == 0);
+
+    /* a device that cannot report tool keys says so, never "gone" */
+    {
+        struct idev pen;
+
+        memset(&pen, 0, sizeof pen);
+        pen.fd = -1;
+        pen.caps.tool_key = 1;
+        CHECK(pen_tool_state(&pen) == -1);
+        pen.fd = 0;
+        pen.caps.tool_key = 0;
+        CHECK(pen_tool_state(&pen) == -1);
+    }
+}
+
+/*
+ * A pen that is in range and never moves again must keep the block up: this is
+ * the Gboard case (pen above the keyboard, finger tapping keys). The polled tool
+ * state feeds last_event, so the stale guard can never expire while in range.
+ */
+static void test_motionless_pen_keeps_block(void)
+{
+    struct penstate s;
+
+    penstate_init(&s, 1000, ACTIVITY_IDLE_MS);
+    s.tool_pen = 1;
+    s.tool_reported_off = 1; /* proximity is polled, so silence means nothing */
+    s.last_event = 1000;
+
+    /* simulate the loop refreshing last_event while the bit stays set */
+    CHECK(penstate_update(&s, 20000, HOVER_IDLE_TOOL_MS, 8000) == 0); /* stale fires: no poll */
+    s.last_event = 20000;
+    CHECK(penstate_update(&s, 20000, HOVER_IDLE_TOOL_MS, 8000) == 1);
+    s.last_event = 60000;
+    CHECK(penstate_update(&s, 60000, HOVER_IDLE_TOOL_MS, 8000) == 1);
+
+    /* the moment the bit clears, the block goes */
+    s.tool_pen = 0;
+    CHECK(penstate_update(&s, 60100, HOVER_IDLE_TOOL_MS, 8000) == 0);
+}
+
 static void test_penstate_stale(void)
 {
     struct penstate s;
@@ -629,6 +706,19 @@ static void test_screen_state(void)
     snprintf(path, sizeof path, "%s/sys/class/graphics/fb0/blank", root);
     write_file(path, "1\n");
     CHECK(screen_is_off(root) == -1); /* framebuffer blank is a guess, ignore it */
+
+    /* DRM dpms is the authoritative answer and wins over everything else */
+    snprintf(path, sizeof path, "%s/sys/class/drm/card0-DSI-1", root);
+    make_dir(path);
+    snprintf(path, sizeof path, "%s/sys/class/drm/card0-DSI-1/dpms", root);
+    write_file(path, "On\n");
+    CHECK(screen_is_off(root) == 0);
+    write_file(path, "Off\n");
+    CHECK(screen_is_off(root) == 1);
+    write_file(path, "standby\n");
+    CHECK(screen_is_off(root) == 1);
+    write_file(path, "garbage\n");
+    CHECK(screen_is_off(root) == -1);
 }
 
 static void test_pen_class(void)
@@ -711,6 +801,8 @@ int main(void)
     test_penstate_tool_keys();
     test_penstate_activity_fallback();
     test_penstate_stale();
+    test_tool_from_keybits();
+    test_motionless_pen_keeps_block();
     test_hover_idle_window();
     test_hover_idle_config();
     test_status_file();

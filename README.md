@@ -93,11 +93,11 @@ template and documents every key. The interesting ones:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `1` | master switch (the **Action** button applies it: starts/stops the daemon) |
+| `watch_screen` | `1` | release the block while the panel is off (DRM `dpms`, else `actual_brightness`) |
 | `hover_idle_ms` | `auto` | how long the digitiser may be silent before the pen counts as gone (`auto` = 400 ms when it reports `BTN_TOOL_PEN`, 1500 ms when it only reports ABS values) |
 | `pen_type` | `auto` | `auto`, `emr` (passive) or `bt` (battery/Bluetooth pen) |
 | `release_ms` | `auto` | how long touch stays blocked after the pen leaves range (`auto` = 120 ms passive, 300 ms Bluetooth) |
 | `stale_release_ms` | `auto` | safety release if the digitiser goes silent while blocking (`auto` = 8 s / 12 s, `0` = off) |
-| `watch_screen` | `1` | never keep the block up while the screen is off |
 | `skip_while_docked` | `1` | Bluetooth pens: no blocking while the pen reports charging (docked) |
 | `pen_node` / `touch_node` | `auto` | force device names/paths if auto-detection picks the wrong ones |
 | `log_level` | `info` | `quiet`, `info` or `debug` |
@@ -124,8 +124,15 @@ There is no per-app trickery here and no framework code is touched.
   and the hover cursor keep working normally.
 * When the pen leaves range, the block is held for `release_ms` (hysteresis, so
   hovering at the edge of range doesn't flap) and then released.
-* "In range" is taken from `BTN_TOOL_PEN`/`BTN_TOOL_RUBBER`, `BTN_TOUCH` and
-  `ABS_PRESSURE` where the driver reports them. Drivers that never report
+* Where the digitiser reports a tool key (`BTN_TOOL_PEN`, as the T733's
+  `wacom_w90xx`/`sec_e-pen` driver does), proximity is **polled from the kernel**
+  with `EVIOCGKEY` instead of being inferred from a stream of events. That
+  matters because evdev drops unchanged values for devices without
+  `INPUT_PROP_DIRECT` — a pen held perfectly still above the glass emits nothing
+  at all, and a pen resting above Gboard while a finger taps keys is exactly
+  that case. Polling also releases the instant the pen leaves the field.
+* "In range" otherwise falls back to `BTN_TOOL_PEN`/`BTN_TOOL_RUBBER`, `BTN_TOUCH`
+  and `ABS_PRESSURE` events. Drivers that never report
   proximity go completely silent while the pen is held still, so on those the
   window is widened to `hover_idle_ms` (1500 ms by default) — a 400 ms window
   there used to drop the block while the pen was simply not moving.
@@ -135,13 +142,21 @@ There is no per-app trickery here and no framework code is touched.
 Safety rails, because a stuck grab would mean "no touch at all":
 
 * the block is dropped while the screen is off, so a pen hovering as the tablet
-  sleeps can never swallow the touch that wakes it. "Off" is only concluded from
-  a backlight's `actual_brightness` (two polls in a row); a plain `brightness` of
-  0 — "screen on, slider at minimum" — and framebuffer/LED guesses are *not*
-  trusted, because a false "off" silently turns the whole module into a no-op;
+  sleeps can never swallow the touch that wakes it. "Off" comes from the DRM
+  connector's `dpms` state, or failing that a backlight's `actual_brightness`,
+  and needs two polls in a row. A plain `brightness` of 0 ("screen on, slider at
+  minimum"), LED nodes and `/sys/class/graphics/fb0/blank` are **not** trusted:
+  on the T733 that fb node reads 1 while the panel is lit, and that single lie
+  was enough to make the module run perfectly and block nothing;
 * `stale_release_ms` drops the block if the digitiser goes completely silent
   while the pen is not touching the screen (covers a lost "pen left" event after
   suspend or a controller reset);
+* a **grab self-test** runs once at every start: it grabs and releases each touch
+  node and reports `ok` or `FAILED` in the log and the status file, so "it cannot
+  block" is never mistaken for "the pen was never seen";
+* whenever the daemon decides *not* to block it records why
+  (`not_blocking_because=screen off` / `pen docked`), and `-d`/the Action button
+  show it;
 * `SIGTERM`/uninstall always release the grab; the daemon re-scans `/dev/input`
   every second so a re-enumerated touchscreen is picked up (and grabbed again)
   and a vanished one is forgotten;
@@ -192,7 +207,8 @@ in the config to whatever the pen and touchscreen actually are.
 | touch stays blocked after the pen is put away | check the log; a grab is always released on `stale_release_ms` at worst. Report the log |
 | nothing happens at all | press **Action** and read it: `daemon: not running` → check the log for why; `pen device: (none found)` → set `pen_node`; `touch devices: (none found)` → set `touch_node`; `finger events swallowed: 0` while blocking → fingers arrive on another node, send that output |
 | one node is listed for both pen and fingers | that ROM merges the digitiser and the touchscreen into a single evdev node, so grabbing it would kill the pen too — palmguard refuses and says so in the log. Send the `-d` output; this needs event re-injection through `uinput` |
-| log says `screen off -> not blocking` while you are using the tablet | your kernel's `actual_brightness` lies; set `watch_screen = 0` |
+| log says `screen off -> not blocking`, or `not_blocking_because=screen off` | your kernel's dpms/`actual_brightness` lies while the panel is lit; set `watch_screen = 0` (this was a real bug on the T733) |
+| status says `grab_selftest=FAILED` | the touch node cannot be grabbed (another process holds it, or SELinux); the log line names the error |
 | pen stops drawing | that should be impossible (the pen node is never grabbed); if it happens, stop the daemon (`kill $(cat /data/adb/palmguard/palmguard.pid)`) and report the log |
 
 Logs: `/data/adb/palmguard/palmguard.log` (rotated to `.log.old` past 512 KB).
