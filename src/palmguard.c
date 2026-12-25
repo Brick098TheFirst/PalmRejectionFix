@@ -684,7 +684,16 @@ static int pen_docked(const char *dock_path)
     return !strcasecmp(buf, "charging") || !strcasecmp(buf, "full");
 }
 
-/* 1 = screen off, 0 = on, -1 = unknown. root prefixes test fixtures, "" = real fs */
+/*
+ * 1 = screen off, 0 = on, -1 = unknown. root prefixes test fixtures, "" = real fs.
+ *
+ * This only decides whether to *skip* blocking, so a false "off" silently turns
+ * the module into a no-op - which is exactly what used to happen. It therefore
+ * trusts nothing but a backlight's actual_brightness, i.e. what the panel is
+ * really showing. A plain "brightness" of 0 is a perfectly normal "screen on,
+ * slider at minimum" state and must never be read as "off", and framebuffer or
+ * LED nodes are guesses that are absent or meaningless on many kernels.
+ */
 static int screen_is_off(const char *root)
 {
     char dirpath[256];
@@ -694,47 +703,20 @@ static int screen_is_off(const char *root)
 
     snprintf(dirpath, sizeof dirpath, "%s/sys/class/backlight", root);
     dir = opendir(dirpath);
-    if (dir) {
-        int result = -1;
+    if (!dir)
+        return -1;
+    while ((de = readdir(dir))) {
+        char path[512];
 
-        while ((de = readdir(dir))) {
-            char path[512];
-
-            if (de->d_name[0] == '.')
-                continue;
-            snprintf(path, sizeof path, "%s/%s/actual_brightness", dirpath, de->d_name);
-            if (read_sysfs_long(path, &value) < 0) {
-                snprintf(path, sizeof path, "%s/%s/brightness", dirpath, de->d_name);
-                if (read_sysfs_long(path, &value) < 0)
-                    continue;
-            }
-            result = value <= 0 ? 1 : 0;
+        if (de->d_name[0] == '.')
+            continue;
+        snprintf(path, sizeof path, "%s/%s/actual_brightness", dirpath, de->d_name);
+        if (read_sysfs_long(path, &value) == 0) {
+            closedir(dir);
+            return value <= 0 ? 1 : 0;
         }
-        closedir(dir);
-        if (result >= 0)
-            return result;
     }
-
-    snprintf(dirpath, sizeof dirpath, "%s/sys/class/leds", root);
-    dir = opendir(dirpath);
-    if (dir) {
-        while ((de = readdir(dir))) {
-            char path[512];
-
-            if (!str_has_ci(de->d_name, "backlight") && !str_has_ci(de->d_name, "lcd"))
-                continue;
-            snprintf(path, sizeof path, "%s/%s/brightness", dirpath, de->d_name);
-            if (read_sysfs_long(path, &value) == 0) {
-                closedir(dir);
-                return value <= 0;
-            }
-        }
-        closedir(dir);
-    }
-
-    snprintf(dirpath, sizeof dirpath, "%s/sys/class/graphics/fb0/blank", root);
-    if (read_sysfs_long(dirpath, &value) == 0)
-        return value != 0;
+    closedir(dir);
     return -1;
 }
 
@@ -901,6 +883,7 @@ struct daemon {
 
     int64_t last_scan;
     int64_t last_screen;
+    int screen_off_hits;
     int64_t last_dock;
     int screen_off;
 
@@ -1337,6 +1320,7 @@ static void write_status(void)
     fprintf(fp, "pen_path=%s\n", g.npens > 0 ? g.pens[0].path : "-");
     fprintf(fp, "pen_reports_tool_keys=%d\n", g.npens > 0 ? (int)g.pens[0].caps.tool_key : 0);
     fprintf(fp, "hover_idle_ms=%d\n", hover_idle_ms());
+    fprintf(fp, "screen_off=%d\n", g.screen_off);
     fprintf(fp, "touch_count=%d\n", g.ntouch);
     fprintf(fp, "touch_devices=%s\n", touch[0] ? touch : "(none found)");
     fprintf(fp, "blocks=%lu\n", g.blocks);
@@ -1393,8 +1377,21 @@ static void update_state(void)
     }
 
     if (g.cfg.watch_screen && now - g.last_screen >= 500) {
+        int off = screen_is_off(g.root);
+
         g.last_screen = now;
-        g.screen_off = screen_is_off(g.root) > 0;
+        if (off > 0) {
+            if (g.screen_off_hits < 3)
+                g.screen_off_hits++;
+        } else {
+            g.screen_off_hits = 0;
+        }
+        /* two polls in a row (~1 s): a brightness dip while the panel is being
+         * dimmed must not count as "screen off" */
+        if ((off > 0 && g.screen_off_hits >= 2) != g.screen_off) {
+            g.screen_off = off > 0 && g.screen_off_hits >= 2;
+            log_msg(LOG_INFO, "screen %s", g.screen_off ? "off -> not blocking" : "on");
+        }
     }
     if (near && g.screen_off) {
         /* pen hovering with the panel off: do not swallow the next wake touch */
