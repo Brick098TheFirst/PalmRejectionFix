@@ -1153,9 +1153,11 @@ static void app_ping(const struct config *cfg, int near, int heartbeat, const ch
             dup2(devnull, STDERR_FILENO);
             close(devnull);
         }
+        /* 0x20 = FLAG_INCLUDE_STOPPED_PACKAGES: the app must be woken even if
+         * Android has stopped it since boot */
         execl("/system/bin/am", "am", "broadcast", "-a", action, "-p", cfg->app_package,
-              "--ei", "near", near_s, "--ei", "heartbeat", hb_s, "--es", "reason",
-              reason ? reason : "", "--user", user, (char *)NULL);
+              "-f", "0x20", "--ei", "near", near_s, "--ei", "heartbeat", hb_s, "--es",
+              "reason", reason ? reason : "", "--user", user, (char *)NULL);
         _exit(127);
     }
     /* reaped by the SIGCHLD handler, which is set to ignore */

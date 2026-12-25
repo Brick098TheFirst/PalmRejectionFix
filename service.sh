@@ -69,6 +69,13 @@ if [ -f "$APK" ]; then
     if [ -z "$INSTALLED" ]; then
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: installing opensung manager" >> "$LOG"
         pm install -r -g "$APK" >> "$LOG" 2>&1
+        if [ "$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1)" = "" ]; then
+            # a build signed with a different key cannot update in place; the app
+            # keeps nothing of value in its own storage (settings live in /data/adb)
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: re-signing detected, reinstalling the app" >> "$LOG"
+            pm uninstall "$APP_PKG" >> "$LOG" 2>&1
+            pm install -r -g "$APK" >> "$LOG" 2>&1
+        fi
     else
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] info: opensung manager already installed (versionCode $INSTALLED)" >> "$LOG"
     fi
@@ -76,5 +83,5 @@ if [ -f "$APK" ]; then
     appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
     # the manager edits config.conf and restarts the daemon, so it needs root:
     # user grants it in their root manager once, the module cannot do that for them
-    am start-foreground-service -n "$APP_PKG/.HoverService" >> "$LOG" 2>&1
+    am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" >> "$LOG" 2>&1
 fi

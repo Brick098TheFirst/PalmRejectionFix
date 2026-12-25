@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">opensung manager</string>
+    <string name="channel_name">Pen menu</string>
+    <string name="channel_desc">Keeps the hover pen menu ready</string>
+</resources>

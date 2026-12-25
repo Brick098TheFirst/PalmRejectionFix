@@ -134,6 +134,62 @@ probe /dev/input/event4 "sec_e-pen" [driver wacom_w90xx] -> PEN (pen-like name)
 the pen and the touch nodes, which is what to look at when a ROM reports the pen
 in a way nothing else explains.
 
+## The pen menu (opensung manager)
+
+The module ships a companion app. It is installed automatically on the first boot
+and grants itself the two things an overlay needs (`SYSTEM_ALERT_WINDOW` and
+`START_FOREGROUND`) through `appops`, so there is no permission hunt.
+
+**What appears:** a faint pen-nib button at the middle of the left edge (position
+and side are configurable), **only while the S Pen is hovering**. Tap it with the
+pen and a Material 3 card opens exactly where the icon was, with up to five
+shortcuts: any installed app, plus a **Screenshot** action that uses root
+`screencap` and publishes through MediaStore, so it lands in
+`Pictures/Screenshots` and shows up in the gallery with no permission prompt.
+
+**Why it is only there while hovering:** an overlay window that accepts touches
+takes those touches away from the app underneath. While the pen is in range the
+daemon has already blocked finger input system-wide, so the icon can be touchable
+for free. The moment the pen leaves range the window is removed, so it can never
+eat a finger tap or a drawing stroke - which is how this differs from Samsung's
+always-on floating icon.
+
+**Insets:** the app is edge-to-edge (`targetSdk` 35+ forces it on every modern
+ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawing`
+/ `WindowInsets.systemBars + displayCutout`. Nothing is drawn under the status
+bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
+instead of being placed at a raw `y` that could land under the navigation bar.
+
+### What the manager does
+
+| Control | Effect |
+| --- | --- |
+| Palm rejection switch | rewrites `enabled` in `config.conf` as root, then runs the module's `action.sh` (the same script the Magisk Action button runs) |
+| Show the hover icon | on/off, applied to the running service immediately |
+| Left/right edge, vertical position | where the icon sits, clamped to the safe area |
+| Five shortcuts | app picker (searchable, real icons) or the screenshot action, stored in `/data/adb/opensung/menu.json` so they survive module updates and app reinstalls |
+| Refresh | re-reads the daemon's status file: pen, driver, blocking state, swallowed events |
+
+The manager needs root to change settings (it writes `/data/adb` and restarts the
+daemon); Magisk asks once, and the status card says so if it was refused.
+
+### The hover channel
+
+`opensungd` cannot ask Android "is the pen hovering", and the app cannot read the
+pen node, so the daemon pushes it:
+
+```
+am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
+   --ei near 1 --ei heartbeat 0 --es reason "sec_e-pen (pen bit set)"
+```
+
+* every transition, plus a heartbeat every `app_heartbeat_ms` (2.5 s) while the
+  pen is up - six seconds of silence and the app hides the icon, so a dead daemon
+  never leaves a button nobody answers on screen;
+* `FLAG_INCLUDE_STOPPED_PACKAGES`, so the app is woken even if Android stopped it;
+* `app_package = off` removes the app from the picture and leaves pure palm
+  rejection.
+
 ## Configuration
 
 Lives in `/data/adb/opensung/config.conf` (created on first boot, never
@@ -345,7 +401,8 @@ action.sh              Magisk action button: status + on/off toggle
 uninstall.sh           stop the daemon, remove state
 config/default.conf    documented configuration template
 bin/<abi>/opensungd    the daemon (static, both Android ABIs)
-app/                   opensung manager (Kotlin + Material 3), ships as an APK
+manager/               opensung manager: Kotlin + Material 3 Compose app
+app/opensung-manager.apk  the built app, copied in by build.sh for the module
 src/opensungd.c        the whole daemon, one file
 tests/test_logic.c     host tests for the decision logic
 build.sh               tests + cross compile + zip
