@@ -17,13 +17,19 @@ import android.widget.Toast
 import dev.brick.opensung.MainActivity
 import dev.brick.opensung.R
 import dev.brick.opensung.core.Apps
+import dev.brick.opensung.core.Foreground
+import dev.brick.opensung.core.Gesture
+import dev.brick.opensung.core.ModuleConfig
+import dev.brick.opensung.core.PenButton
+import dev.brick.opensung.core.Pointer
+import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Screenshot
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
 import kotlin.concurrent.thread
 
 /**
- * Keeps the pen icon on screen.
+ * Keeps the pen icon on screen, draws the hover pointer and runs the pen button.
  *
  * The icon is visible all the time - that is what the user asked for, and it is
  * what makes it a predictable target. It hides [HIDE_AFTER_MS] after the pen
@@ -38,7 +44,13 @@ import kotlin.concurrent.thread
 class HoverService : Service() {
 
     private lateinit var overlay: HoverOverlay
+    private lateinit var pointer: PointerLayer
     private val handler = Handler(Looper.getMainLooper())
+
+    private var stream: PointerStream? = null
+    private var prefsCache = Prefs()
+    private var penName = ""
+
     private var lastPing = 0L
     private var penNear = false
 
@@ -59,24 +71,16 @@ class HoverService : Service() {
         }
     }
 
-    private fun scheduleHide() {
-        handler.removeCallbacks(hideAfterHover)
-        handler.postDelayed(hideAfterHover, HIDE_AFTER_MS)
-    }
-
-    private fun cancelHide() {
-        handler.removeCallbacks(hideAfterHover)
-    }
-
-    /** Show the icon now, unless the user switched it off. */
-    private fun showIcon() {
-        cancelHide()
-        thread(name = "prefs") {
-            val prefs = Store.load(this)
-            handler.post {
-                overlay.update(prefs)
-                if (prefs.iconEnabled) overlay.showIcon()
-            }
+    /**
+     * Per-app exceptions are decided against the app that is in front *now*, so the
+     * foreground package has to be published while the service runs. It only hits
+     * root when the app actually changes.
+     */
+    private val foregroundTick = object : Runnable {
+        override fun run() {
+            val prefs = prefsCache
+            thread(name = "foreground") { Foreground.sync(this@HoverService, prefs) }
+            handler.postDelayed(this, FOREGROUND_TICK_MS)
         }
     }
 
@@ -84,12 +88,16 @@ class HoverService : Service() {
         super.onCreate()
         isRunning = true
         overlay = HoverOverlay(this)
+        pointer = PointerLayer(this)
         overlay.onAction = ::perform
-        overlay.onMenuClosed = { }
         startInForeground()
         handler.postDelayed(heartbeat, HEARTBEAT_TICK_MS)
+        handler.postDelayed(foregroundTick, FOREGROUND_TICK_MS)
         // the icon is part of the furniture: show it as soon as the service runs
-        if (canDraw(this)) showIcon()
+        if (canDraw(this)) {
+            showIcon()
+            syncPointer()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,19 +115,10 @@ class HoverService : Service() {
                 }
             }
 
-            ACTION_RELOAD -> {
-                thread(name = "prefs") {
-                    val prefs = Store.load(this)
-                    handler.post {
-                        overlay.update(prefs)
-                        if (prefs.iconEnabled) {
-                            if (!overlay.iconVisible) overlay.showIcon()
-                        } else {
-                            overlay.hideMenu()
-                            overlay.hideIcon()
-                        }
-                    }
-                }
+            ACTION_RELOAD -> applyPrefs()
+
+            ACTION_PENBUTTON -> {
+                Gesture.from(intent.getStringExtra(EXTRA_GESTURE))?.let(::runGesture)
             }
         }
         return START_STICKY
@@ -129,11 +128,100 @@ class HoverService : Service() {
         isRunning = false
         handler.removeCallbacks(heartbeat)
         handler.removeCallbacks(hideAfterHover)
+        handler.removeCallbacks(foregroundTick)
+        stopStream()
+        pointer.destroy()
         overlay.destroy()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    // --- icon -----------------------------------------------------------------
+
+    private fun scheduleHide() {
+        handler.removeCallbacks(hideAfterHover)
+        handler.postDelayed(hideAfterHover, HIDE_AFTER_MS)
+    }
+
+    private fun cancelHide() {
+        handler.removeCallbacks(hideAfterHover)
+    }
+
+    /** Show the icon now, unless the user switched it off. */
+    private fun showIcon() {
+        cancelHide()
+        thread(name = "prefs") {
+            val prefs = Store.load(this)
+            prefsCache = prefs
+            handler.post {
+                overlay.update(prefs)
+                if (prefs.iconEnabled) overlay.showIcon()
+            }
+        }
+    }
+
+    /** Re-read the settings after the manager changed them. */
+    private fun applyPrefs() {
+        thread(name = "prefs") {
+            Store.invalidate()
+            val prefs = Store.load(this)
+            prefsCache = prefs
+            handler.post {
+                overlay.update(prefs)
+                if (prefs.iconEnabled) {
+                    if (!overlay.iconVisible) overlay.showIcon()
+                } else {
+                    overlay.hideMenu()
+                    overlay.hideIcon()
+                }
+                syncPointerNow(prefs)
+            }
+        }
+    }
+
+    // --- pointer --------------------------------------------------------------
+
+    private fun syncPointer() {
+        thread(name = "pointer") {
+            Store.invalidate()
+            val prefs = Store.load(this)
+            prefsCache = prefs
+            val bitmap = if (prefs.pointerEnabled) Pointer.bitmap(this, prefs) else null
+            handler.post { syncPointerNow(prefs, bitmap) }
+        }
+    }
+
+    private fun syncPointerNow(prefs: Prefs, bitmap: android.graphics.Bitmap? = null) {
+        if (!prefs.pointerEnabled || !canDraw(this)) {
+            stopStream()
+            pointer.hide()
+            return
+        }
+        val image = bitmap ?: Pointer.bitmap(this, prefs)
+        if (!pointer.visible) pointer.show(image) else pointer.setBitmap(image)
+        startStream()
+    }
+
+    private fun startStream() {
+        if (stream?.isRunning == true) return
+        val newStream = PointerStream(
+            binary = ModuleConfig.binary(),
+            onPoint = { x, y, _, inRange ->
+                handler.post { pointer.move(x, y, inRange) }
+            },
+            onDevice = { name -> penName = name },
+        )
+        newStream.start()
+        stream = newStream
+    }
+
+    private fun stopStream() {
+        stream?.stop()
+        stream = null
+    }
+
+    // --- actions --------------------------------------------------------------
 
     /** A tapped menu entry: launch an app or take a screenshot. */
     private fun perform(slot: Slot) {
@@ -144,16 +232,31 @@ class HoverService : Service() {
 
             "screenshot" -> thread(name = "screenshot") {
                 val name = Screenshot.capture(this)
-                handler.post {
-                    toast(if (name == null) "Screenshot failed" else "Screenshot saved")
-                }
+                handler.post { toast(if (name == null) "Screenshot failed" else "Screenshot saved") }
             }
+
+            "key" -> thread(name = "key") {
+                PenButton.performSlot(this, slot)
+            }
+        }
+    }
+
+    /** A pen-button gesture, subject to the per-app exceptions. */
+    private fun runGesture(gesture: Gesture) {
+        thread(name = "pen-button") {
+            val prefs = Store.load(this)
+            val foreground = Foreground.current(this)
+            if (foreground != null && prefs.exemptButton.contains(foreground)) return@thread
+            val message = PenButton.perform(this, gesture, prefs)
+            if (message != null) handler.post { toast(message) }
         }
     }
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
+
+    // --- foreground service ---------------------------------------------------
 
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
@@ -205,11 +308,14 @@ class HoverService : Service() {
 
         const val ACTION_HOVER = "dev.brick.opensung.action.HOVER"
         const val ACTION_RELOAD = "dev.brick.opensung.action.RELOAD"
+        const val ACTION_PENBUTTON = "dev.brick.opensung.action.PENBUTTON"
         const val EXTRA_NEAR = "near"
+        const val EXTRA_GESTURE = "gesture"
 
         private const val CHANNEL_ID = "hover"
         private const val NOTIFICATION_ID = 41
         private const val HEARTBEAT_TICK_MS = 1000L
+        private const val FOREGROUND_TICK_MS = 2000L
 
         /**
          * The daemon repeats the hover state every 2.5 s while the pen is up

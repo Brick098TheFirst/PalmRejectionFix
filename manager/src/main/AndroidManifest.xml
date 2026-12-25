@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- the menu is a launcher: it has to see every installed app to offer it -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- which app is in front, for the per-app exceptions: the module grants the
+         GET_USAGE_STATS app-op at install time, so there is no prompt -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
 
     <application
         android:allowBackup="false"
@@ -61,5 +64,29 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- pen button gestures, decided in the daemon and executed here -->
+        <receiver
+            android:name=".PenButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.brick.opensung.PENBUTTON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Quick Settings tile: palm rejection without opening anything -->
+        <service
+            android:name=".PalmTile"
+            android:exported="true"
+            android:icon="@drawable/ic_pen"
+            android:label="@string/tile_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
     </application>
 </manifest>

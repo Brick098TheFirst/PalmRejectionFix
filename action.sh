@@ -79,6 +79,21 @@ else
 fi
 
 echo
+echo "--- pen button and exceptions ---"
+getc() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" 2>/dev/null | tail -1; }
+echo "button:   code $(getc pen_button_code) (tap $(getc tap_ms) ms, gaps $(getc multi_gap_ms) ms, hold $(getc hold_ms) ms)"
+if [ -f "$STATE/foreground" ]; then
+    echo "in front: $(cat "$STATE/foreground" 2>/dev/null)"
+else
+    echo "in front: (unknown - the app publishes this)"
+fi
+if [ -f "$STATE/exclude" ] && [ -s "$STATE/exclude" ]; then
+    echo "exempt:   $(tr '\n' ' ' < "$STATE/exclude")"
+else
+    echo "exempt:   none for palm rejection"
+fi
+
+echo
 echo "--- companion app (the pen menu) ---"
 APP_PKG=dev.brick.opensung
 APK=$MODDIR/app/opensung-manager.apk

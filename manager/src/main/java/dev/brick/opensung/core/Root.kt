@@ -32,6 +32,30 @@ object Root {
 
     fun readFile(path: String): String = su("cat '$path' 2>/dev/null").out
 
+    /** Read a binary file as root (a pointer image, typically). */
+    fun readBytes(path: String): ByteArray? = try {
+        val process = ProcessBuilder("su", "-c", "cat '$path' 2>/dev/null").start()
+        val bytes = process.inputStream.use { it.readBytes() }
+        process.waitFor()
+        if (bytes.isEmpty()) null else bytes
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** Write binary content as root, through a temp file in our own cache. */
+    fun writeBytes(path: String, bytes: ByteArray, cacheDir: File): Boolean {
+        val tmp = File(cacheDir, "blob-${System.nanoTime()}.tmp")
+        return try {
+            tmp.writeBytes(bytes)
+            tmp.setReadable(true, false)
+            su("cp '${tmp.absolutePath}' '$path' && chmod 600 '$path'").ok
+        } catch (t: Throwable) {
+            false
+        } finally {
+            tmp.delete()
+        }
+    }
+
     /**
      * Write a file as root through a temp file in our own cache: passing the
      * content through the shell would need quoting, a file needs none.

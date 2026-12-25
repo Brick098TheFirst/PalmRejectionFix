@@ -302,6 +302,10 @@ struct config {
     char touch_node[64];
     char app_package[64]; /* companion app, "" = no integration */
     int app_heartbeat_ms; /* repeat the hover state this often, 0 = transitions only */
+    int pen_button_code;  /* evdev code of the pen's side button, 0 = ignored */
+    int tap_ms;           /* a press shorter than this is a tap */
+    int multi_gap_ms;     /* longest gap between taps of one double/triple */
+    int hold_ms;          /* a press at least this long is a hold */
     int log_level;
 };
 
@@ -319,6 +323,10 @@ static void cfg_defaults(struct config *c)
     c->touch_node[0] = '\0';
     snprintf(c->app_package, sizeof c->app_package, "%s", DEFAULT_APP_PACKAGE);
     c->app_heartbeat_ms = 2500;
+    c->pen_button_code = BTN_STYLUS;
+    c->tap_ms = 250;
+    c->multi_gap_ms = 350;
+    c->hold_ms = 600;
     c->log_level = LOG_INFO;
 }
 
@@ -372,6 +380,25 @@ static int cfg_apply(struct config *c, const char *key, const char *value)
         c->app_heartbeat_ms = (int)strtol(value, NULL, 10);
         if (c->app_heartbeat_ms < 0)
             c->app_heartbeat_ms = 0;
+    } else if (!strcmp(key, "pen_button_code")) {
+        if (!strcasecmp(value, "off") || !strcmp(value, "none"))
+            c->pen_button_code = 0;
+        else
+            c->pen_button_code = (int)strtol(value, NULL, 0); /* 0x14b works */
+        if (c->pen_button_code < 0 || c->pen_button_code >= KEY_CNT)
+            c->pen_button_code = 0;
+    } else if (!strcmp(key, "tap_ms")) {
+        c->tap_ms = (int)strtol(value, NULL, 10);
+        if (c->tap_ms < 50 || c->tap_ms > 2000)
+            c->tap_ms = 250;
+    } else if (!strcmp(key, "multi_gap_ms")) {
+        c->multi_gap_ms = (int)strtol(value, NULL, 10);
+        if (c->multi_gap_ms < 100 || c->multi_gap_ms > 2000)
+            c->multi_gap_ms = 350;
+    } else if (!strcmp(key, "hold_ms")) {
+        c->hold_ms = (int)strtol(value, NULL, 10);
+        if (c->hold_ms < 200 || c->hold_ms > 3000)
+            c->hold_ms = 600;
     } else if (!strcmp(key, "log_level")) {
         if (!strcmp(value, "quiet"))
             c->log_level = LOG_QUIET;
@@ -1056,6 +1083,101 @@ static enum block_action block_step(struct blockstate *bs, int near, int64_t tra
  * daemon
  * ------------------------------------------------------------------ */
 
+/*
+ * Pen button gestures.
+ *
+ * The pen reports its side button as one evdev key, so tap/double/triple/hold is
+ * a small timer problem, not a protocol: each press is timed, presses group while
+ * they arrive within multi_gap_ms, and a press that lasts hold_ms fires
+ * immediately instead of waiting for the release.
+ */
+enum btn_gesture { BTN_GESTURE_NONE = 0, BTN_GESTURE_TAP, BTN_GESTURE_DOUBLE, BTN_GESTURE_TRIPLE, BTN_GESTURE_HOLD };
+
+struct btnstate {
+    int down;
+    int taps;
+    int pending;
+    int64_t down_ms;
+    int64_t last_release_ms;
+};
+
+static void btn_init(struct btnstate *b)
+{
+    memset(b, 0, sizeof *b);
+    b->last_release_ms = -100000;
+}
+
+/* value: 1 = press, 0 = release, -1 = tick (no event, just time passing) */
+static enum btn_gesture btn_step(struct btnstate *b, int value, int64_t now, const struct config *c)
+{
+    if (value > 0) {
+        if (!b->down) {
+            b->down = 1;
+            b->down_ms = now;
+        }
+        return BTN_GESTURE_NONE;
+    }
+    if (value == 0) {
+        int64_t held;
+
+        if (!b->down)
+            return BTN_GESTURE_NONE;
+        b->down = 0;
+        held = now - b->down_ms;
+        if (held >= c->hold_ms) {
+            b->taps = 0;
+            b->pending = 0;
+            return BTN_GESTURE_HOLD;
+        }
+        if (b->pending && now - b->last_release_ms <= c->multi_gap_ms)
+            b->taps++;
+        else
+            b->taps = 1;
+        b->last_release_ms = now;
+        b->pending = 1;
+        if (b->taps >= 3) {
+            b->pending = 0;
+            b->taps = 0;
+            return BTN_GESTURE_TRIPLE;
+        }
+        return BTN_GESTURE_NONE;
+    }
+    /* tick */
+    if (b->down) {
+        if (now - b->down_ms >= c->hold_ms) {
+            b->down = 0;
+            b->taps = 0;
+            b->pending = 0;
+            return BTN_GESTURE_HOLD;
+        }
+        return BTN_GESTURE_NONE;
+    }
+    if (b->pending && now - b->last_release_ms > c->multi_gap_ms) {
+        enum btn_gesture g = b->taps >= 2 ? BTN_GESTURE_DOUBLE : BTN_GESTURE_TAP;
+
+        b->pending = 0;
+        b->taps = 0;
+        return g;
+    }
+    return BTN_GESTURE_NONE;
+}
+
+static const char *btn_gesture_name(enum btn_gesture g)
+{
+    switch (g) {
+    case BTN_GESTURE_TAP:
+        return "tap";
+    case BTN_GESTURE_DOUBLE:
+        return "double";
+    case BTN_GESTURE_TRIPLE:
+        return "triple";
+    case BTN_GESTURE_HOLD:
+        return "hold";
+    default:
+        return "none";
+    }
+}
+
 struct daemon {
     struct config cfg;
     const char *root; /* sysfs root prefix, "" in production */
@@ -1082,7 +1204,11 @@ struct daemon {
 
     char state_dir[192];
     int selftest_state; /* 0 = not run, 1 = ok, 2 = grab failed, 3 = no touch node */
-    char suppress[24];  /* why near was dropped, "" when nothing did */
+    char suppress[48];  /* why near was dropped, "" when nothing did */
+    struct btnstate btn;
+    char exempt_pkg[64]; /* foreground app that is exempt right now, "" = none */
+    int64_t last_fg_check;
+    int fg_cache_ok;
     int near_state;
     int app_near;            /* hover state the app was last told about */
     int64_t last_app_ping;
@@ -1173,6 +1299,118 @@ static void app_ping_step(const struct config *cfg, int near, const char *reason
     app_ping(cfg, near, near == g.app_near ? 1 : 0, reason);
     g.app_near = near;
     g.last_app_ping = now;
+}
+
+/*
+ * The pen button is handled here, not in the app: only the daemon sees the raw
+ * evdev timing, and a gesture has to be decided before it can mean anything.
+ * The app gets a broadcast and does the visible part (launch, screenshot, key).
+ */
+static void app_button_ping(const struct config *cfg, const char *gesture)
+{
+    char action[96];
+    char user[8];
+    pid_t pid;
+
+    if (!cfg->app_package[0] || g.dry_run)
+        return;
+
+    snprintf(action, sizeof action, "%s.PENBUTTON", cfg->app_package);
+    snprintf(user, sizeof user, "%d", 0);
+
+    pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        execl("/system/bin/am", "am", "broadcast", "-a", action, "-p", cfg->app_package, "-f",
+              "0x20", "--es", "gesture", gesture, "--user", user, (char *)NULL);
+        _exit(127);
+    }
+}
+
+static void button_report(enum btn_gesture gst)
+{
+    if (gst == BTN_GESTURE_NONE)
+        return;
+    log_msg(LOG_INFO, "pen button: %s", btn_gesture_name(gst));
+    app_button_ping(&g.cfg, btn_gesture_name(gst));
+}
+
+/*
+ * Per-app exceptions.
+ *
+ * The app knows which package is in front (it has the usage-stats appop, which
+ * root grants) and writes it to <state>/foreground; the exempt packages are one
+ * per line in <state>/exclude. Both are tiny files, read at most twice a second,
+ * so this costs nothing on the hot path.
+ */
+static int exclude_matches(const char *list, const char *pkg)
+{
+    size_t n = strlen(pkg);
+    const char *p = list;
+
+    if (!n || !list || !list[0])
+        return 0;
+    while (*p) {
+        const char *start;
+
+        while (*p && (isspace((unsigned char)*p) || *p == ',' || *p == ';' || *p == ':'))
+            p++;
+        start = p;
+        while (*p && !isspace((unsigned char)*p) && *p != ',' && *p != ';' && *p != ':')
+            p++;
+        if ((size_t)(p - start) == n && !strncmp(start, pkg, n))
+            return 1;
+    }
+    return 0;
+}
+
+/* reads a whole state file; returns 0 when it exists and is non-empty */
+static int read_state_text(const char *name, char *buf, size_t len)
+{
+    char path[256];
+
+    if (!g.state_dir[0])
+        return -1;
+    snprintf(path, sizeof path, "%s/%s", g.state_dir, name);
+    if (read_file_text(path, buf, len) != 0)
+        return -1;
+    str_trim(buf);
+    return buf[0] ? 0 : -1;
+}
+
+static int fg_excluded(void)
+{
+    char fg[64];
+    char list[512];
+    int64_t now = now_ms();
+
+    if (g.last_fg_check && now - g.last_fg_check < 400)
+        return g.exempt_pkg[0] != '\0';
+    g.last_fg_check = now;
+    g.exempt_pkg[0] = '\0';
+    if (read_state_text("foreground", fg, sizeof fg) != 0)
+        return 0;
+    if (read_state_text("exclude", list, sizeof list) != 0)
+        return 0;
+    if (!exclude_matches(list, fg))
+        return 0;
+    snprintf(g.exempt_pkg, sizeof g.exempt_pkg, "%s", fg);
+    return 1;
+}
+
+static void poll_button_gestures(void)
+{
+    if (!g.cfg.pen_button_code)
+        return;
+    button_report(btn_step(&g.btn, -1, now_ms(), &g.cfg));
 }
 
 static volatile sig_atomic_t g_stop;
@@ -1928,6 +2166,9 @@ static void read_pen_events(void)
                     if (pen->grabbed)
                         g.fingers_seen++;
                 }
+                if (g.cfg.pen_button_code && evs[j].type == EV_KEY &&
+                    evs[j].code == g.cfg.pen_button_code)
+                    button_report(btn_step(&g.btn, evs[j].value, now, &g.cfg));
                 penstate_feed(&g.ps[i], &evs[j], now);
             }
         }
@@ -2195,6 +2436,19 @@ static void update_state(void)
         }
     }
 
+    /*
+     * An exempted app gets its fingers back. Some apps do their own palm
+     * rejection, and doubling up makes them drop strokes, so the user can list
+     * them and pick whether the exception is for palm rejection, the pen button
+     * or both (the button side is enforced in the app, which owns the actions).
+     */
+    if (near && fg_excluded()) {
+        near = 0;
+        g.near_transition = now;
+        snprintf(g.suppress, sizeof g.suppress, "app exempt: %s", g.exempt_pkg);
+        log_msg(LOG_DEBUG, "not blocking: %s is exempt", g.exempt_pkg);
+    }
+
     if (g.cfg.watch_screen && now - g.last_screen >= 500) {
         int off = screen_is_off(g.root);
 
@@ -2412,6 +2666,11 @@ static void usage(FILE *out)
             "            every pen event; hover the pen and tap the screen with a\n"
             "            finger while it runs, then read the summary\n"
             "  -n        dry run: log decisions, never grab\n"
+            "  -p        print the hover pointer stream (normalised pen x/y, pressure,\n"
+            "            in-range) on stdout and exit on SIGTERM: this is what the app\n"
+            "            draws its pointer from\n"
+            "  -B        learn the pen's side-button evdev code: press the button while\n"
+            "            hovering and the code is printed, then it exits\n"
             "  -v        also log to stderr\n"
             "  -h        this help\n",
             OPENSUNG_VERSION);
@@ -2437,6 +2696,188 @@ static int write_pidfile(const char *path)
     return rc;
 }
 
+/* ------------------------------------------------------------------ *
+ * standalone modes: hover pointer and button learning
+ *
+ * Neither grabs anything: `opensungd -p` is a normalised coordinate stream for
+ * the app's pointer (a second reader on an evdev node is harmless), and
+ * `opensungd -B` reports which evdev code the pen's side button sends, so the
+ * app can calibrate the button instead of guessing at BTN_STYLUS.
+ * ------------------------------------------------------------------ */
+
+static int pen_abs_range(int fd, uint16_t code, int *low, int *high)
+{
+    struct input_absinfo ai;
+
+    if (ioctl(fd, EVIOCGABS(code), &ai) != 0)
+        return -1;
+    *low = ai.minimum;
+    *high = ai.maximum;
+    return *high > *low ? 0 : -1;
+}
+
+/* 0..10000 so the app can multiply by its own pixel size, no float in the pipe */
+static int scale_to_unit(int value, int low, int high)
+{
+    long v;
+
+    if (high <= low)
+        return 0;
+    v = ((long)value - low) * 10000L / ((long)high - low);
+    if (v < 0)
+        v = 0;
+    if (v > 10000)
+        v = 10000;
+    return (int)v;
+}
+
+static int run_pointer_stream(void)
+{
+    struct idev *pen;
+    int xlow = 0, xhigh = 0, ylow = 0, yhigh = 0;
+    int x = 0, y = 0, pressure = 0, tool = 0, touching = 0;
+    int64_t last_probe = 0;
+
+    scan_devices();
+    if (g.npens < 1 || g.pens[0].fd < 0) {
+        fprintf(stderr, "opensungd: no pen device found\n");
+        return 1;
+    }
+    pen = &g.pens[0];
+    if (pen_abs_range(pen->fd, ABS_X, &xlow, &xhigh) != 0 ||
+        pen_abs_range(pen->fd, ABS_Y, &ylow, &yhigh) != 0) {
+        fprintf(stderr, "opensungd: %s has no absolute axes\n", pen->name);
+        return 1;
+    }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    printf("# device %s\n", pen->name);
+    fflush(stdout);
+
+    while (!g_stop) {
+        struct pollfd pfd;
+        unsigned char buf[EV_REC_SIZE * 64];
+        struct pevent evs[64];
+        ssize_t n;
+        int count, j, moved = 0;
+
+        pfd.fd = pen->fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        if (poll(&pfd, 1, 400) <= 0) {
+            /*
+             * A resting pen sends nothing, but it is still in range. Ask the
+             * kernel for the tool bit now and then so the pointer does not
+             * disappear while the user holds still.
+             */
+            if (now_ms() - last_probe >= 300) {
+                int t = pen_tool_state(pen);
+
+                last_probe = now_ms();
+                if (t >= 0 && t != tool) {
+                    tool = t;
+                    printf("%d %d %d %d\n", scale_to_unit(x, xlow, xhigh),
+                           scale_to_unit(y, ylow, yhigh), pressure,
+                           (tool || touching || pressure > 0) ? 1 : 0);
+                    fflush(stdout);
+                }
+            }
+            continue;
+        }
+        n = read(pen->fd, buf, sizeof buf);
+        if (n <= 0) {
+            if (n < 0 && (errno == EAGAIN || errno == EINTR))
+                continue;
+            break;
+        }
+        if (n % EV_REC_SIZE)
+            break;
+        count = decode_events(buf, (size_t)n, evs, ARRAY_LEN(evs));
+        for (j = 0; j < count; j++) {
+            const struct pevent *ev = &evs[j];
+
+            if (ev->type == EV_ABS) {
+                if (ev->code == ABS_X) {
+                    x = ev->value;
+                    moved = 1;
+                } else if (ev->code == ABS_Y) {
+                    y = ev->value;
+                    moved = 1;
+                } else if (ev->code == ABS_PRESSURE) {
+                    pressure = ev->value;
+                }
+            } else if (ev->type == EV_KEY) {
+                if (ev->code == BTN_TOOL_PEN || ev->code == BTN_TOOL_RUBBER)
+                    tool = ev->value;
+                else if (ev->code == BTN_TOUCH)
+                    touching = ev->value;
+            } else if (ev->type == EV_SYN && ev->code == SYN_REPORT && moved) {
+                printf("%d %d %d %d\n", scale_to_unit(x, xlow, xhigh),
+                       scale_to_unit(y, ylow, yhigh), pressure,
+                       (tool || touching || pressure > 0) ? 1 : 0);
+                fflush(stdout);
+                moved = 0;
+            }
+        }
+    }
+    return 0;
+}
+
+/*
+ * Learning the button: whatever key the pen sends while the user presses its
+ * side button is the code to remap. Nib and tool keys are skipped, because those
+ * are just "the pen is here" and firing on them would make the menu unusable.
+ */
+static int run_learn_button(void)
+{
+    int64_t deadline;
+    int seconds = 25;
+
+    scan_devices();
+    if (g.npens < 1 || g.pens[0].fd < 0) {
+        fprintf(stderr, "opensungd: no pen device found\n");
+        return 1;
+    }
+    fprintf(stderr, "hover the pen over the screen and press its side button\n");
+    fflush(stderr);
+    deadline = now_ms() + seconds * 1000;
+
+    while (!g_stop && now_ms() < deadline) {
+        struct pollfd pfd;
+        unsigned char buf[EV_REC_SIZE * 16];
+        struct pevent evs[16];
+        ssize_t n;
+        int count, j;
+
+        pfd.fd = g.pens[0].fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        if (poll(&pfd, 1, 250) <= 0)
+            continue;
+        n = read(g.pens[0].fd, buf, sizeof buf);
+        if (n <= 0) {
+            if (n < 0 && (errno == EAGAIN || errno == EINTR))
+                continue;
+            break;
+        }
+        if (n % EV_REC_SIZE)
+            break;
+        count = decode_events(buf, (size_t)n, evs, ARRAY_LEN(evs));
+        for (j = 0; j < count; j++) {
+            const struct pevent *ev = &evs[j];
+
+            if (ev->type != EV_KEY || ev->value == 0)
+                continue;
+            if (ev->code == BTN_TOUCH || ev->code == BTN_TOOL_PEN || ev->code == BTN_TOOL_FINGER)
+                continue;
+            printf("%d\n", ev->code);
+            fflush(stdout);
+            return 0;
+        }
+    }
+    fprintf(stderr, "opensungd: no button press seen\n");
+    return 1;
+}
+
 #ifndef PALMGUARD_NO_MAIN
 
 int main(int argc, char **argv)
@@ -2448,13 +2889,15 @@ int main(int argc, char **argv)
     const char *conf_opt = NULL;
     int dump = 0;
     int trace_secs = 0;
+    int pointer_mode = 0;
+    int learn_mode = 0;
     int opt;
 
     g.root = "";
     g_log_level = LOG_QUIET; /* stay quiet until the config is read */
     cfg_defaults(&g.cfg);
 
-    while ((opt = getopt(argc, argv, "c:s:dt:nvh")) != -1) {
+    while ((opt = getopt(argc, argv, "c:s:dt:nvhp:B")) != -1) {
         switch (opt) {
         case 'c':
             conf_opt = optarg;
@@ -2476,6 +2919,12 @@ int main(int argc, char **argv)
         case 'v':
             g_log_echo = 1;
             break;
+        case 'p':
+            pointer_mode = 1;
+            break;
+        case 'B':
+            learn_mode = 1;
+            break;
         case 'h':
             usage(stdout);
             return 0;
@@ -2493,6 +2942,14 @@ int main(int argc, char **argv)
     cfg_load(&g.cfg, conf_path);
     g_log_level = g.cfg.log_level;
     snprintf(g.state_dir, sizeof g.state_dir, "%s", state_dir);
+
+    /* the two standalone modes never grab anything, so they run before the
+     * daemon machinery (pid file, log file, scans) is started */
+    if (pointer_mode || learn_mode) {
+        signal(SIGTERM, on_signal);
+        signal(SIGINT, on_signal);
+        return pointer_mode ? run_pointer_stream() : run_learn_button();
+    }
 
     if (trace_secs) {
         g.cfg.log_level = LOG_DEBUG;
@@ -2554,6 +3011,7 @@ int main(int argc, char **argv)
             g.dry_run ? "yes" : "no", hover_idle_ms());
     write_pidfile(pid_path);
     g.started = now_ms();
+    btn_init(&g.btn);
     g.last_status = g.started;
     write_status();
 
@@ -2645,6 +3103,7 @@ int main(int argc, char **argv)
         }
 
         update_state();
+        poll_button_gestures();
         maybe_write_status(now_ms());
     }
 
