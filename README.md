@@ -168,37 +168,57 @@ ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawi
 bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
 instead of being placed at a raw `y` that could land under the navigation bar.
 
-### Hover pointer
+### Pen cursor
+On Android 12+ the stylus hover dot is **not** something an app draws: inputflinger
+paints it itself, from the framework's `Pointer` style. `PointerChoreographer` is
+explicit about when:
 
-Samsung's "Pointer" is a cursor that follows the pen above the glass. This is the
-same idea, drawn by the app from a coordinate stream the daemon provides
-(`opensungd -p` prints normalised x/y, pressure and in-range, so the app never
-needs to touch `/dev/input`):
+```cpp
+pc.updatePointerIcon(mShowTouchesEnabled ? PointerIconStyle::TYPE_SPOT_HOVER
+                                         : PointerIconStyle::TYPE_NOT_SPECIFIED);
+```
 
-* five drawn shapes - **dot, ring, crosshair, cross, square** - with a size,
-  line-width and colour you pick, so a crosshair or a circle can be made to the
-  exact pixel size you want;
-* or **your own image**: pick a PNG or JPG once and it is copied into
-  `/data/adb/opensung/pointer.png`, where it survives reboots, module updates and
-  app reinstalls - no second cursor module needed;
-* it only appears while the pen is in range, and it never takes a touch
-  (`FLAG_NOT_TOUCHABLE`); the glyph has a dark halo underneath so it stays legible
-  over white pages as well as dark ones.
+So the dot exists only while *Show touches* is on, and its shape is a framework
+resource. An app-painted cursor cannot compete with that: it lags behind the pen,
+costs battery, and disappears when the pen is held still (an evdev device that is
+not moving emits nothing). That is exactly why the earlier attempt showed nothing.
+
+The module therefore does what SPenCursorOverlay does, which is what actually works
+on this ROM family:
+
+* **The pen is declared a touchscreen.** `system/usr/idc/<pen device>.idc` sets
+  `touch.deviceType = touchScreen`. As an external pointer the ROM paints the
+  desktop arrow instead; as a stylus it gets the hover dot. The installer reads the
+  device names out of `/proc/bus/input/devices`, so nothing is hardcoded.
+* **Show touches is switched on** at install time, because the dot is gated on it.
+* **The framework drawables are replaced** by a tiny resource overlay on the
+  `android` package: `pointer_spot_hover` becomes the chosen cursor, and
+  `pointer_spot_touch` becomes transparent so the flag never paints a dot for a
+  finger. Each overlay ships one bitmap per density bucket, so the cursor is the
+  same physical size on any panel, with the hotspot exactly on its centre.
+
+Five shapes (dot, ring, crosshair, cross, square) in three sizes (10, 14, 20 dp) are
+built by `tools/make_cursors.py` and compiled by `ci/cursors.sh`. They travel inside
+the module, are unpacked to `system/overlay/` while flashing, and are switched from
+**Pen → Cursor**; the visible change needs the UI restarted, because `PointerIcon`
+caches the system icons in `system_server` (there is a button for exactly that).
 
 ### Pen button
-
-The side button is one evdev key, and which key depends on the pen - so there is
-nothing to guess at: **Calibrate** asks the daemon to listen (`opensungd -B`) and
-prints the code it saw, then writes it to `pen_button_code` in `config.conf`. From
-then on the daemon times the presses and broadcasts a gesture; the app decides what
-it does:
+The button is one evdev key, and which key depends on the pen: `BTN_STYLUS` on most
+S Pens, `BTN_STYLUS2` on some, `BTN_STYLUS3` on a few, vendor codes on others. You do
+not calibrate it and there is nothing to press in advance: the daemon watches every
+key the pen sends, treats the known stylus button codes as the button, and *adopts*
+the first other key it sees, remembering it in `/data/adb/opensung/button` so it
+survives restarts. **Settings → Status** shows what it found
+(`BTN_STYLUS2 (0x14c, detected)`), and `pen_button_code = off` turns the button off
+if a pen sends something ambiguous.
 
 | Gesture | How it is decided |
 | --- | --- |
 | Tap | press and release shorter than `tap_ms`, no second tap within `multi_gap_ms` |
 | Double tap | two taps within `multi_gap_ms` |
 | Triple tap | three taps within `multi_gap_ms` |
-| Press and hold | press held for `hold_ms`, fires without waiting for the release |
+| Hold | press held for `hold_ms`, fires without waiting for the release |
 
 Each gesture can run an app, take a screenshot, or send a key: back, home, recent
 apps, notification shade, play/pause, next/previous track, volume up/down, power
@@ -227,21 +247,18 @@ the usage-stats app-op, so this needs no prompt) and the daemon reads the list f
 every event.
 
 ### What the manager does
+Four icon-only destinations at the bottom, Material Symbols throughout:
 
-| Control | Effect |
+| Tab | What is in it |
 | --- | --- |
-| Palm rejection switch | rewrites `enabled` in `config.conf` as root, then runs the module's `action.sh` (the same script the Magisk Action button runs) |
-| Show the pen icon | on/off, applied to the running service immediately |
-| Left/right edge, vertical position | right edge by default; clamped to the safe area |
-| Five shortcuts | app picker (searchable, real icons) or the screenshot action, stored in `/data/adb/opensung/menu.json` so they survive module updates and app reinstalls |
-| Hover pointer | on/off, shape, size, line width, colour, or your own image |
-| Pen button | calibrate the key, then map tap / double / triple / hold |
-| App exceptions | separate lists for palm rejection and the pen button |
-| Refresh | re-reads the daemon's status file: pen, driver, blocking state, swallowed events |
+| Palm rejection (hand) | the switch, one status line, and the app exceptions |
+| Pen (stylus) | the cursor picker with a live preview, and the four pen-button gestures |
+| Menu (grid) | the five floating-menu slots, the icon on/off, its edge and position |
+| Settings (cog) | theme (System/Light/Dark), Show touches, restart UI, status, credits |
 
-The manager needs root to change settings (it writes `/data/adb` and restarts the
-daemon); Magisk prompts once on first use, and the status card says so if it was
-refused.
+The theme follows the system by default and can be forced either way; both palettes
+come from the same dynamic-colour seed on Android 12+, so it is a real light and dark
+app rather than an inverted one.
 
 ### The hover channel
 
@@ -284,8 +301,9 @@ the status and log tail, then starts or stops the daemon to match `enabled`).
 ### Pen button and exceptions
 
 ```
-# evdev key the pen sends for its side button; the app's Calibrate fills this in
-pen_button_code = 0x14b     # 0 / off = ignore the button
+# which key the pen's side button sends: auto, a code, or off. In auto the daemon
+# takes the known stylus button codes and adopts the first other key the pen sends
+pen_button_code = auto
 tap_ms = 250                # longest press still counted as a tap
 multi_gap_ms = 350          # longest gap between taps of one double/triple
 hold_ms = 600               # press this long = hold (fires immediately)
@@ -455,26 +473,26 @@ ten seconds after the pen leaves the screen. So work down this list:
 5. **Version skew:** the hover broadcast only exists in the 2.0.0 daemon. A 2.0.0
    app with a 1.3.0 module never receives a hover, so flash the 2.0.0 zip as well.
 
-### The pointer does not show
-
-1. Is it switched on? Manager -> **Pen pointer** -> toggle. It also needs the
-   overlay permission, which the module grants at install time.
-2. Does the daemon see the pen? `tail -n 40 /data/adb/opensung/opensungd.log`, or
-   the Action report. The pointer stream comes from the same digitiser.
-3. Test the stream directly:
-   `su -c '/data/adb/modules/opensung/bin/arm64-v8a/opensungd -p'` - hover the pen
-   and lines of `x y pressure inRange` should appear; Ctrl-C to stop.
-4. An uploaded image that was deleted still leaves the kind set to "My image" -
-   pick a shape again or upload another.
+### The pen cursor does not show
+1. **Settings → Status**: `show_touches` must be `1`, the pen input files must be
+   listed, and a cursor overlay must be enabled. The Action report prints the same
+   three lines.
+2. No pen input files means the ROM still sees the pen as a mouse (desktop arrow):
+   flash the module again so `customize.sh` can write them.
+3. `0 installed` next to *Cursor overlays* means the build had no Android SDK when
+   it was packed - flash a CI build.
+4. Changed the shape and nothing happened: the UI has to restart
+   (**Pen → Restart the UI**), because the pointer icons are cached in `system_server`.
 
 ### The pen button does nothing
 
-1. **Calibrate it** (Manager -> Pen button -> Calibrate). A pen that reports
-   `BTN_STYLUS2`, or an eraser flip, sends a different code than the default.
-2. Check the daemon is listening for it: the Action report prints
-   `button: code 0x...`, and `tail -n 40` shows `pen button: tap` when it fires.
+1. **Settings → Status → Pen button**: it reads `auto (no button seen yet)` until the
+   pen has sent a key. Press the button once while the pen hovers and it fills in.
+2. `off` means `pen_button_code = off` in `config.conf`; set it back to `auto`.
 3. If the app in front is in the pen-button exception list, nothing happens on
    purpose.
+4. `tail -n 40 /data/adb/opensung/opensungd.log` logs `pen button detected: …` the
+   first time it learns a key.
 
 ## Uninstall
 
@@ -571,6 +589,11 @@ am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
   rejection with no app involved.
 
 ## Credits
+
+* **[Kruger0/SPenCursorOverlay](https://github.com/Kruger0/SPenCursorOverlay)** (MIT) -
+  the approach that makes the pen cursor possible at all: declaring the S Pen a
+  touchscreen and replacing the framework's pointer drawable with a resource overlay.
+* Material Symbols (Apache License 2.0) for every icon, generated by `tools/make_icons.py`.
 
 * The LineageOS and `gts7fewifi` maintainers (Bush-cat, Sujant-h) whose kernel
   and device trees the digitiser details were checked against; the pen node

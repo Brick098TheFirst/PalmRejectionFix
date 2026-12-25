@@ -43,11 +43,7 @@ fun ExceptionsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
-            SectionTitle(
-                "Palm rejection",
-                "These apps keep finger input while the pen hovers - for apps that do " +
-                    "their own palm rejection and break when it is done twice.",
-            )
+            SectionTitle("Palm rejection")
             PackageList(
                 packages = prefs.exemptPalm,
                 onRemove = { pkg -> onChange(prefs.copy(exemptPalm = prefs.exemptPalm - pkg)) },
@@ -58,11 +54,7 @@ fun ExceptionsScreen(
             ) { Text("Add app") }
 
             Spacer(Modifier.height(20.dp))
-            SectionTitle(
-                "Pen button",
-                "The pen button does nothing in these apps, so a tap while writing in " +
-                    "them cannot fire an action by accident.",
-            )
+            SectionTitle("Pen button")
             PackageList(
                 packages = prefs.exemptButton,
                 onRemove = { pkg -> onChange(prefs.copy(exemptButton = prefs.exemptButton - pkg)) },
@@ -72,14 +64,7 @@ fun ExceptionsScreen(
                 modifier = Modifier.padding(top = 8.dp),
             ) { Text("Add app") }
 
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = "Exceptions are checked when the pen arrives, so they take effect " +
-                    "as soon as you switch apps.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
         }
     }
 }

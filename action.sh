@@ -94,6 +94,23 @@ else
 fi
 
 echo
+echo "--- pen cursor ---"
+echo "show_touches: $(settings get system show_touches 2>/dev/null)"
+IDC=/data/adb/modules/opensung/system/usr/idc
+if [ -d "$IDC" ]; then
+    echo "pen input files: $(ls "$IDC" 2>/dev/null | tr '\n' ' ')"
+else
+    echo "pen input files: MISSING - the ROM treats the pen as a mouse, so no hover dot"
+fi
+if command -v cmd >/dev/null 2>&1; then
+    ENABLED=$(cmd overlay list --user 0 2>/dev/null | sed -n 's/^\[x\] \(opensung\.cursor\.[a-z]*\.[sml]\).*/\1/p')
+    INSTALLED=$(cmd overlay list --user 0 2>/dev/null | sed -n 's/^\[.\] \(opensung\.cursor\.[a-z]*\.[sml]\)$/\1/p' | wc -l)
+    echo "cursor overlay: ${ENABLED:-none enabled} (${INSTALLED} installed)"
+else
+    echo "cursor overlay: cmd unavailable"
+fi
+
+echo
 echo "--- companion app (the pen menu) ---"
 APP_PKG=dev.brick.opensung
 APK=$MODDIR/app/opensung-manager.apk

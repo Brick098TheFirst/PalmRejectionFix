@@ -56,6 +56,8 @@ class HoverOverlay(private val context: Context) {
 
     var onAction: ((Slot) -> Unit)? = null
     var onMenuClosed: (() -> Unit)? = null
+    /** The icon was tapped: the service restarts its hide timer from here. */
+    var onIconTapped: (() -> Unit)? = null
 
     fun update(newPrefs: Prefs) {
         prefs = newPrefs
@@ -89,7 +91,10 @@ class HoverOverlay(private val context: Context) {
         attachCutoutMode(params)
 
         view.setOnClickListener {
-            // the pen tapped the icon: open the menu where the icon is
+            // the pen tapped the icon: open the menu where the icon is. The service
+            // is told, so taking the pen away straight afterwards does not hide the
+            // icon the instant the menu closes - any interaction restarts the timer.
+            onIconTapped?.invoke()
             hideIcon()
             showMenu()
         }

@@ -1061,7 +1061,8 @@ static void test_btn_gestures(void)
     struct btnstate b;
 
     cfg_defaults(&c);
-    CHECK(c.pen_button_code == BTN_STYLUS);
+    /* the button is detected, not configured: -1 means auto */
+    CHECK(c.pen_button_code == -1);
     CHECK(c.tap_ms == 250);
     CHECK(c.multi_gap_ms == 350);
     CHECK(c.hold_ms == 600);
@@ -1131,6 +1132,8 @@ static void test_btn_config(void)
     struct config c;
 
     cfg_defaults(&c);
+    CHECK(cfg_apply(&c, "pen_button_code", "auto") == 0);
+    CHECK(c.pen_button_code == -1);
     CHECK(cfg_apply(&c, "pen_button_code", "0x14b") == 0);
     CHECK(c.pen_button_code == 0x14b);
     CHECK(cfg_apply(&c, "pen_button_code", "331") == 0);
@@ -1154,6 +1157,64 @@ static void test_btn_config(void)
     CHECK(c.hold_ms == 800);
     CHECK(cfg_apply(&c, "hold_ms", "10") == 0);
     CHECK(c.hold_ms == 600);
+}
+
+/*
+ * The pen button is worked out from what the pen sends, so these rules decide
+ * whether the pen button works at all on a pen the module has never seen. A tool
+ * key (tip down, eraser, in range) must never be mistaken for a press, or every
+ * stroke would fire an action.
+ */
+static void test_btn_discovery(void)
+{
+    struct config c;
+
+    cfg_defaults(&c);
+    g.cfg = c;
+    g_button_code = 0;
+
+    /* tool keys are state, not a button */
+    CHECK(is_tool_key(BTN_TOOL_PEN));
+    CHECK(is_tool_key(BTN_TOOL_RUBBER));
+    CHECK(is_tool_key(BTN_TOUCH));
+    CHECK(!is_tool_key(BTN_STYLUS));
+    CHECK(!is_tool_key(BTN_STYLUS2));
+
+    /* auto mode accepts the known stylus buttons even before anything is learnt */
+    CHECK(pen_button_wanted(BTN_STYLUS));
+    CHECK(pen_button_wanted(BTN_STYLUS2));
+
+    /* a pen whose button is neither would otherwise need calibration: the first
+     * non-tool key it sends is adopted */
+    g_button_code = 0;
+    note_pen_key(BTN_TOOL_PEN);
+    CHECK(g_button_code == 0); /* still nothing */
+    note_pen_key(0x2f0); /* a vendor button code */
+    CHECK(g_button_code == 0x2f0);
+    CHECK(pen_button_wanted(0x2f0));
+
+    /* and a second code does not replace the first */
+    note_pen_key(0x2f1);
+    CHECK(g_button_code == 0x2f0);
+
+    /* an explicit code in config.conf means exactly that code, nothing else */
+    cfg_defaults(&c);
+    cfg_apply(&c, "pen_button_code", "0x14c");
+    g.cfg = c;
+    CHECK(pen_button_wanted(BTN_STYLUS2));
+    CHECK(!pen_button_wanted(BTN_STYLUS));
+
+    /* off means the button does nothing at all */
+    cfg_defaults(&c);
+    cfg_apply(&c, "pen_button_code", "off");
+    g.cfg = c;
+    CHECK(!pen_button_wanted(BTN_STYLUS));
+    CHECK(!pen_button_wanted(BTN_STYLUS2));
+    CHECK(!pen_button_wanted(0x2f0));
+
+    cfg_defaults(&c);
+    g.cfg = c;
+    g_button_code = 0;
 }
 
 static void test_exclude_matches(void)
@@ -1195,6 +1256,7 @@ int main(void)
     test_pen_class();
     test_btn_gestures();
     test_btn_config();
+    test_btn_discovery();
     test_exclude_matches();
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

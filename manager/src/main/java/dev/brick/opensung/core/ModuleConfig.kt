@@ -24,18 +24,9 @@ object ModuleConfig {
     /** The package in front right now (written by the app, read by the daemon). */
     const val FOREGROUND = "$STATE_DIR/foreground"
 
-    /** The pointer image the user uploaded, if any. */
-    const val POINTER_IMAGE = "$STATE_DIR/pointer.png"
-
-    /**
-     * The daemon binary for this device's ABI. The app spawns it for the pointer
-     * stream and to learn the pen button, so it never has to guess at hardware.
-     */
-    fun binary(): String {
-        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
-        val dir = if (abi.startsWith("arm64")) "arm64-v8a" else "armeabi-v7a"
-        return "$MODULE_DIR/bin/$dir/opensungd"
-    }
+    /** The pen's side button as the daemon found it, e.g. "BTN_STYLUS2 (0x14c, detected)". */
+    fun penButtonLabel(status: Map<String, String>): String =
+        status["pen_button"] ?: "auto (no button seen yet)"
 
     fun readConfig(): String = Root.readFile(CONFIG)
 

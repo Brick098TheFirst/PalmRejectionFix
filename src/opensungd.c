@@ -302,7 +302,7 @@ struct config {
     char touch_node[64];
     char app_package[64]; /* companion app, "" = no integration */
     int app_heartbeat_ms; /* repeat the hover state this often, 0 = transitions only */
-    int pen_button_code;  /* evdev code of the pen's side button, 0 = ignored */
+    int pen_button_code;  /* -1 = detect it, 0 = ignore the button, >0 = this code */
     int tap_ms;           /* a press shorter than this is a tap */
     int multi_gap_ms;     /* longest gap between taps of one double/triple */
     int hold_ms;          /* a press at least this long is a hold */
@@ -323,7 +323,7 @@ static void cfg_defaults(struct config *c)
     c->touch_node[0] = '\0';
     snprintf(c->app_package, sizeof c->app_package, "%s", DEFAULT_APP_PACKAGE);
     c->app_heartbeat_ms = 2500;
-    c->pen_button_code = BTN_STYLUS;
+    c->pen_button_code = -1;
     c->tap_ms = 250;
     c->multi_gap_ms = 350;
     c->hold_ms = 600;
@@ -381,11 +381,13 @@ static int cfg_apply(struct config *c, const char *key, const char *value)
         if (c->app_heartbeat_ms < 0)
             c->app_heartbeat_ms = 0;
     } else if (!strcmp(key, "pen_button_code")) {
-        if (!strcasecmp(value, "off") || !strcmp(value, "none"))
+        if (!strcasecmp(value, "off") || !strcasecmp(value, "none") || !strcmp(value, "0"))
             c->pen_button_code = 0;
+        else if (!strcasecmp(value, "auto") || !strcmp(value, "-1"))
+            c->pen_button_code = -1;
         else
             c->pen_button_code = (int)strtol(value, NULL, 0); /* 0x14b works */
-        if (c->pen_button_code < 0 || c->pen_button_code >= KEY_CNT)
+        if (c->pen_button_code < -1 || c->pen_button_code >= KEY_CNT)
             c->pen_button_code = 0;
     } else if (!strcmp(key, "tap_ms")) {
         c->tap_ms = (int)strtol(value, NULL, 10);
@@ -2076,9 +2078,144 @@ static const char *key_name(uint16_t code)
         return "BTN_STYLUS";
     case BTN_STYLUS2:
         return "BTN_STYLUS2";
+#ifdef BTN_STYLUS3
+    case BTN_STYLUS3:
+        return "BTN_STYLUS3";
+#endif
     default:
         return "key";
     }
+}
+
+/*
+ * Which key is "the pen button" is a property of the pen, not of this module:
+ * BTN_STYLUS on most S Pens, BTN_STYLUS2 on some, BTN_STYLUS3 on a few, and vendor
+ * codes on others. Rather than making the user press a Calibrate button and wait,
+ * the daemon works it out from the keys the pen actually sends:
+ *
+ *   pen_button_code = auto   (the default) take a known stylus button code, and
+ *                            adopt the first other key the pen sends, remembering
+ *                            it in the state directory across restarts
+ *   pen_button_code = 0xNNN  only that code
+ *   pen_button_code = off    ignore the button
+ */
+static int g_button_code; /* discovered code, 0 = not known yet */
+
+static void button_code_path(char *out, size_t len)
+{
+    if (!g.state_dir[0]) {
+        out[0] = '\0';
+        return;
+    }
+    snprintf(out, len, "%s/button", g.state_dir);
+}
+
+static void write_button_code(void)
+{
+    char path[256];
+    char tmp[264];
+    FILE *fp;
+
+    button_code_path(path, sizeof path);
+    if (!path[0])
+        return;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    fp = fopen(tmp, "w");
+    if (!fp)
+        return;
+    fprintf(fp, "%d\n", g_button_code);
+    fclose(fp);
+    rename(tmp, path);
+}
+
+static void read_button_code(void)
+{
+    char path[256];
+    FILE *fp;
+    int code = 0;
+
+    button_code_path(path, sizeof path);
+    if (!path[0] || !(fp = fopen(path, "r")))
+        return;
+    if (fscanf(fp, "%d", &code) == 1 && code > 0 && code < KEY_CNT)
+        g_button_code = code;
+    fclose(fp);
+}
+
+/* Keys the pen sends about its *state* (tip down, in range, eraser), not its
+ * button: those must never be mistakken for a press. */
+static int is_tool_key(uint16_t code)
+{
+    switch (code) {
+    case BTN_TOOL_PEN:
+    case BTN_TOOL_RUBBER:
+    case BTN_TOOL_BRUSH:
+    case BTN_TOOL_PENCIL:
+    case BTN_TOOL_AIRBRUSH:
+    case BTN_TOOL_MOUSE:
+    case BTN_TOOL_LENS:
+    case BTN_TOOL_FINGER:
+    case BTN_TOUCH:
+    case BTN_TOOL_DOUBLETAP:
+    case BTN_TOOL_TRIPLETAP:
+    case BTN_TOOL_QUADTAP:
+    case BTN_TOOL_QUINTTAP:
+        return 1;
+    }
+    return 0;
+}
+
+static int is_known_stylus_button(uint16_t code)
+{
+    if (code == BTN_STYLUS || code == BTN_STYLUS2)
+        return 1;
+#ifdef BTN_STYLUS3
+    if (code == BTN_STYLUS3)
+        return 1;
+#endif
+    return 0;
+}
+
+static int pen_button_wanted(uint16_t code)
+{
+    if (g.cfg.pen_button_code == 0)
+        return 0;
+    if (g.cfg.pen_button_code > 0)
+        return code == (uint16_t)g.cfg.pen_button_code;
+    if (is_known_stylus_button(code))
+        return 1;
+    return g_button_code > 0 && code == (uint16_t)g_button_code;
+}
+
+/* In auto mode the first key that is not a tool key becomes the button. */
+static void note_pen_key(uint16_t code)
+{
+    if (g.cfg.pen_button_code != -1 || is_tool_key(code) || g_button_code == (int)code)
+        return;
+    if (g_button_code > 0 && !is_known_stylus_button((uint16_t)g_button_code))
+        return; /* already adopted something better */
+    g_button_code = (int)code;
+    log_msg(LOG_INFO, "pen button detected: %s (0x%x) - using it from now on",
+            key_name(code), (unsigned)code);
+    write_button_code();
+}
+
+/* How the button reads in the status file and the log. */
+static const char *button_label(char *buf, size_t len)
+{
+    if (g.cfg.pen_button_code == 0)
+        return "off";
+    if (g.cfg.pen_button_code > 0) {
+        snprintf(buf, len, "%s (0x%x, set in config.conf)", key_name((uint16_t)g.cfg.pen_button_code),
+                 (unsigned)g.cfg.pen_button_code);
+        return buf;
+    }
+    if (g_button_code > 0) {
+        snprintf(buf, len, "%s (0x%x, detected)", key_name((uint16_t)g_button_code),
+                 (unsigned)g_button_code);
+        return buf;
+    }
+    return "auto (no button seen yet)";
 }
 
 static const char *abs_name(uint16_t code)
@@ -2166,9 +2303,12 @@ static void read_pen_events(void)
                     if (pen->grabbed)
                         g.fingers_seen++;
                 }
-                if (g.cfg.pen_button_code && evs[j].type == EV_KEY &&
-                    evs[j].code == g.cfg.pen_button_code)
-                    button_report(btn_step(&g.btn, evs[j].value, now, &g.cfg));
+                if (evs[j].type == EV_KEY) {
+                    if (evs[j].value)
+                        note_pen_key(evs[j].code);
+                    if (pen_button_wanted(evs[j].code))
+                        button_report(btn_step(&g.btn, evs[j].value, now, &g.cfg));
+                }
                 penstate_feed(&g.ps[i], &evs[j], now);
             }
         }
@@ -2295,6 +2435,7 @@ static void write_status(void)
 {
     char path[256];
     char tmp[264];
+    char label[64];
     char touch[768];
     size_t used = 0;
     FILE *fp;
@@ -2330,6 +2471,7 @@ static void write_status(void)
     fprintf(fp, "pen_driver=%s\n", g.npens > 0 && g.pens[0].driver[0] ? g.pens[0].driver : "?");
     fprintf(fp, "pen_path=%s\n", g.npens > 0 ? g.pens[0].path : "-");
     fprintf(fp, "pen_reports_tool_keys=%d\n", g.npens > 0 ? (int)g.pens[0].caps.tool_key : 0);
+    fprintf(fp, "pen_button=%s\n", button_label(label, sizeof label));
     fprintf(fp, "hover_idle_ms=%d\n", hover_idle_ms());
     fprintf(fp, "screen_off=%d\n", g.screen_off);
     fprintf(fp, "grab_selftest=%s\n",
@@ -3012,6 +3154,7 @@ int main(int argc, char **argv)
     write_pidfile(pid_path);
     g.started = now_ms();
     btn_init(&g.btn);
+    read_button_code();
     g.last_status = g.started;
     write_status();
 
