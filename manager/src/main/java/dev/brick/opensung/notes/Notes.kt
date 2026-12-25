@@ -193,7 +193,8 @@ object NoteStore {
         created = o.optLong("created"),
         modified = o.optLong("modified"),
         pageSize = PageSize.from(o.optString("pageSize")),
-        pages = List(o.optInt("pages", 0)),
+        // the list only shows the count, but Note keeps pages as its truth
+        pages = List(o.optInt("pages", 0).coerceIn(1, 5000)) { Page() },
         thumb = o.optString("thumb").takeIf { it.isNotEmpty() },
     )
 
