@@ -197,3 +197,12 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
 PYZIP
 fi
 echo "    $(wc -c < "$ZIP") bytes: $(ls -l "$ZIP" | tr -s ' ' | cut -d' ' -f9)"
+
+# What ships is what the zip holds, not what the staging directory held, so the check
+# runs on the packed file: every embedded cursor overlay must decode back to a static
+# APK, and the installer must still write it to system/product/overlay.
+if ! python3 tools/verify_zip.py "$ZIP" "$CURSOR_APKS"; then
+    rm -f "$ZIP"
+    echo "::error::the packed module failed verification"
+    exit 1
+fi
