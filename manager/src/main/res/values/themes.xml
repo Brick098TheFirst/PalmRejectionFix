@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      DayNight, no action bar, transparent system bars: the activity is
+      edge-to-edge and Compose draws behind the bars, so the status and
+      navigation bar are transparent and every screen pads itself with
+      WindowInsets.
+
+      The parent is the platform DayNight theme and the action bar is switched
+      off with windowActionBar/windowNoTitle - there is no
+      Theme.DeviceDefault.DayNight.NoActionBar in the framework, which is what
+      AAPT rejected. windowLightStatusBar is deliberately not set either: the
+      theme follows the system dark mode, so bars are left to
+      enableEdgeToEdge(), which picks the right icon colour per mode.
+    -->
+    <style name="Theme.Opensung" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
