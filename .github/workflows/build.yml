@@ -36,8 +36,12 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/zig"
           python3 -m pip download --no-deps --quiet "ziglang==${ZIG_VERSION}" -d "$RUNNER_TEMP/wheel"
+          # python's zipfile does not restore unix modes, so the compiler comes
+          # out of the wheel non-executable; it has to be chmod'ed explicitly
           python3 -m zipfile -e "$RUNNER_TEMP"/wheel/ziglang-*.whl "$RUNNER_TEMP/zig"
+          chmod 755 "$RUNNER_TEMP/zig/ziglang/zig"
           echo "ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+          test -x "$RUNNER_TEMP/zig/ziglang/zig"
           "$RUNNER_TEMP/zig/ziglang/zig" version
 
       - name: Fail on warnings
