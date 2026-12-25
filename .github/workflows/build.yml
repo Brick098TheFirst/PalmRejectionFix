@@ -1,8 +1,12 @@
 name: Build
 
 # Every push and pull request: run the logic tests, cross compile both ABIs,
-# verify the binaries and upload the module zip. Pushing a v* tag additionally
-# publishes a release with the zip attached.
+# verify the binaries and publish the module as a downloadable artifact.
+# Pushing a v* tag additionally publishes a release with the same module zip.
+#
+# The artifact is uploaded as module *contents* rather than as the packed zip:
+# GitHub always wraps artifacts in a zip of its own, so uploading the zip would
+# hand out a zip-in-a-zip and Magisk would say "not a valid Magisk module".
 
 on:
   push:
@@ -93,6 +97,7 @@ jobs:
           assert len(zips) == 1, f'expected one module zip, found {zips}'
           with zipfile.ZipFile(zips[0]) as z:
               names = set(z.namelist())
+              assert 'module.prop' in names, 'module.prop must be at the zip root'
               for required in ('module.prop', 'service.sh', 'action.sh', 'uninstall.sh',
                                'config/default.conf', 'bin/arm64-v8a/palmguard',
                                'bin/armeabi-v7a/palmguard'):
@@ -103,13 +108,42 @@ jobs:
           print(f'ok {zips[0]}: {len(names)} entries, module files present and executable')
           PY
 
-      - name: Upload module zip
+      - name: Read module version
+        run: echo "MODULE_VERSION=$(sed -n 's/^version=//p' module.prop)" >> "$GITHUB_ENV"
+
+      # Keep this list in sync with the file list in build.sh. Uploading files
+      # (not the packed zip) makes the artifact download itself a valid module:
+      # module.prop ends up at the root of GitHub's wrapper zip.
+      - name: Upload flashable module
         uses: actions/upload-artifact@v4
         with:
-          name: PalmRejectionFix
-          path: PalmRejectionFix-*.zip
+          name: PalmRejectionFix-${{ env.MODULE_VERSION }}
+          path: |
+            module.prop
+            service.sh
+            action.sh
+            uninstall.sh
+            config/default.conf
+            bin/arm64-v8a/palmguard
+            bin/armeabi-v7a/palmguard
           if-no-files-found: error
           retention-days: 30
+
+      # GitHub re-zips artifacts and drops unix modes, so the module scripts
+      # chmod the daemon themselves; say so with the download.
+      - name: Download instructions
+        run: |
+          {
+            echo "### PalmRejectionFix ${MODULE_VERSION}"
+            echo
+            echo "The artifact download is the module itself - flash the downloaded"
+            echo "\`PalmRejectionFix-${MODULE_VERSION}.zip\` directly in the Magisk app"
+            echo "(**Modules -> Install from storage**). Do not unpack and re-zip it."
+            echo
+            echo "The packed module zip \`PalmRejectionFix-${MODULE_VERSION}.zip\` in the"
+            echo "repository root is byte-identical in contents, and release assets are"
+            echo "served raw as well."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Publish release
@@ -119,10 +153,27 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download module zip
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read module version
+        run: echo "MODULE_VERSION=$(sed -n 's/^version=//p' module.prop)" >> "$GITHUB_ENV"
+
+      - name: Download module contents
         uses: actions/download-artifact@v4
         with:
-          name: PalmRejectionFix
+          name: PalmRejectionFix-${{ env.MODULE_VERSION }}
+          path: dist
+
+      # artifact extraction loses unix modes, so restore them before packing the
+      # release asset (release assets are served raw: no wrapper zip)
+      - name: Pack release asset
+        run: |
+          set -euo pipefail
+          cd dist
+          chmod 755 service.sh action.sh uninstall.sh bin/*/palmguard
+          zip -q -r "../PalmRejectionFix-${MODULE_VERSION}.zip" \
+            module.prop service.sh action.sh uninstall.sh config bin
 
       - name: Create release
         env:
