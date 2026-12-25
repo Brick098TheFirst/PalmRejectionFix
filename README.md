@@ -36,8 +36,12 @@ no app, no per-ROM build.
 ## Verify
 
 The quickest check is the Magisk **Action** button: it prints the daemon state,
-which devices were picked, how many finger events have been swallowed and the
-last 20 log lines, and it starts the daemon if it should be running but is not.
+which devices were picked, which kernel driver sits behind each of them and why
+the daemon classified it that way, what it is blocking right now, how many finger
+events have been swallowed, the last 20 log lines - and writes all of it plus
+`palmguard -d` and the last 200 log lines to `/data/adb/palmguard/report.txt`
+so it can be shared as-is. It also starts the daemon if it should be running but
+is not.
 
 Everything is also a shell command; no app needed.
 
@@ -70,19 +74,65 @@ range (wrong node, or the `pen_node` config is needed). `the block engaged but n
 finger event was seen` means fingers are arriving on a node that is not in the
 list, which the same output names.
 
-On a healthy T733 the dump looks like this (`PEN` is watched for hover, `TOUCH`
-is what gets grabbed; the pen node itself is never grabbed):
+On a healthy T733 the dump looks like this (the pen node is watched for hover and
+is never grabbed, the touch node is what gets grabbed):
 
 ```
-input devices:
-  /dev/input/event4   sec_e-pen                  PEN   tool
-  /dev/input/event11  fts_ts                     TOUCH
-pen class: passive EMR pen (no Bluetooth S Pen and no pen battery node found)
+input devices (/dev/input):
+  /dev/input/event4   sec_e-pen                  driver=wacom_w90xx      class=PEN
+                      pen-like name
+                      caps: tool_key tilt  axes=...
+                      ok - can grab
+                      live state: nothing pressed / not in range
+  /dev/input/event11  fts_ts                     driver=fts_ts           class=TOUCH
+                      multitouch axes
+                      caps: btn_touch multitouch direct  axes=...
+                      ok - can grab
+                      live state: nothing pressed / not in range
+
+what palmguard would do:
+  pen:   sec_e-pen
+         driver wacom_w90xx, reports a tool key: proximity is polled from the kernel
+  touch: 1 node(s) would be grabbed
 ```
 
-Then hover the pen: the log alternates `pen hovering -> touch input blocked` /
-`pen away -> touch input restored` as you move the pen in and out of range, and
-finger taps do nothing while the pen is in range.
+Every line answers one question: *which* node (`event4`), what the kernel calls it
+(`sec_e-pen`), which driver created it (`wacom_w90xx`), why the daemon sorted it
+(`pen-like name`), whether it can be grabbed, and what the kernel reports for it
+right now. Nothing about the device is hardcoded - a device with different node
+names, a different digitiser driver or fingers on a separate controller is picked
+up by the same code, and the lines above show exactly what it found.
+
+Then hover the pen: the log alternates, with the reason in brackets, as you move
+the pen in and out of range, and finger taps do nothing while it is in range:
+
+```
+pen in range: sec_e-pen (tip on the glass) -> fingers blocked on 1 touch node(s)
+pen away (no pen events) -> touch restored (14 finger events swallowed)
+```
+
+The default log (`log_level = info`) always names the devices, the driver behind
+each one, the reason it was chosen and every decision:
+
+```
+starting (version 1.3.0, dry-run no, hover idle 400 ms)
+pen device: sec_e-pen (/dev/input/event4, driver wacom_w90xx) - pen-like name
+touch device: fts_ts (/dev/input/event11, driver fts_ts) - multitouch axes
+looked at /dev/input: 1 pen node(s), 1 touch node(s), 0 combined node(s) that need filtering
+grab self-test: ok
+```
+
+`log_level = debug` adds one line per node in `/dev/input`, including the ones
+that are ignored:
+
+```
+probe /dev/input/event0 "gpio-keys" [driver gpio-keys] -> OTHER (name looks like keys/a touchpad, not a pen)
+probe /dev/input/event4 "sec_e-pen" [driver wacom_w90xx] -> PEN (pen-like name)
+```
+
+`log_level = trace` (or `palmguard -t 20`) adds every event the daemon reads from
+the pen and the touch nodes, which is what to look at when a ROM reports the pen
+in a way nothing else explains.
 
 ## Configuration
 
@@ -100,7 +150,7 @@ template and documents every key. The interesting ones:
 | `stale_release_ms` | `auto` | safety release if the digitiser goes silent while blocking (`auto` = 8 s / 12 s, `0` = off) |
 | `skip_while_docked` | `1` | Bluetooth pens: no blocking while the pen reports charging (docked) |
 | `pen_node` / `touch_node` | `auto` | force device names/paths if auto-detection picks the wrong ones |
-| `log_level` | `info` | `quiet`, `info` or `debug` |
+| `log_level` | `info` | `quiet`, `info` (devices, drivers, decisions), `debug` (every device probe and why) or `trace` (every event) |
 
 Changes need a restart: reboot, or press **Action** in the Magisk app (it prints
 the status and log tail, then starts or stops the daemon to match `enabled`).
@@ -122,6 +172,29 @@ There is no per-app trickery here and no framework code is touched.
   same on any ROM or Android version.
 * The pen node is never grabbed, so writing, pressure levels, the side button
   and the hover cursor keep working normally.
+* Devices where that split does not exist are handled too. On some ROMs one
+  evdev node carries the pen *and* the fingers (Synaptics "active pen" panels, or
+  kernels that forward everything through one digitiser node). `palmguard` spots
+  such a node while it works - it reads the touch nodes even when it is not
+  blocking, and a node that also emits `BTN_TOOL_PEN`/pen coordinates is marked
+  combined and logged:
+
+  ```
+  fts_ts (/dev/input/event11) carries both pen and finger input (pen keys seen on the touch node)
+  ```
+
+  Grabbing that node would kill the pen, so instead it is grabbed *and mirrored
+  through `uinput`*: every pen event is re-injected into a virtual device Android
+  reads, while finger contacts are dropped for as long as the pen is in range -
+  including a finger that was already down when the pen arrived, which is
+  released properly so no key stays stuck. If `/dev/uinput` is unavailable, or
+  the node reports no pen *tool key* (in which case a pen tip and a fingertip
+  look identical), the node is left alone and the log says exactly that -
+  losing the pen is worse than losing the block.
+* Several pen nodes are supported: every node that looks like a pen is opened and
+  tracked, and the block engages while *any* of them reports the pen in range
+  (the log names which one and why). That covers tablets where the digitiser and
+  the Bluetooth pen are two separate devices.
 * When the pen leaves range, the block is held for `release_ms` (hysteresis, so
   hovering at the edge of range doesn't flap) and then released.
 * Where the digitiser reports a tool key (`BTN_TOOL_PEN`, as the T733's
