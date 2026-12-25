@@ -122,16 +122,15 @@ install_pen_idc() {
             echo "# Opensung: the S Pen is a stylus, not a mouse."
             echo "# As an external pointer the ROM draws the desktop arrow, and the"
             echo "# hover dot (PointerIcon TYPE_SPOT_HOVER) never appears."
-            echo "touch.deviceType = touchScreen"
             echo "touch.orientationAware = 1"
-            echo "device.internal = 1"
+            echo "touch.deviceType = touchScreen"
         } > "$IDC_DIR/$SAFE.idc"
         COUNT=$((COUNT + 1))
     done < "$NAMES"
     rm -f "$NAMES"
     if [ "$COUNT" -eq 0 ]; then
         # the name every Samsung kernel uses; harmless on a device that has none
-        printf 'touch.deviceType = touchScreen\ntouch.orientationAware = 1\ndevice.internal = 1\n' \
+        printf 'touch.orientationAware = 1\ntouch.deviceType = touchScreen\n' \
             > "$IDC_DIR/sec_e-pen.idc"
         ui_print "- pen input file written for sec_e-pen (no pen device seen at install time)"
     else
@@ -151,7 +150,37 @@ else
     ui_print "! could not enable Show touches - the pen dot will not appear"
 fi
 
-# --- 4. sanity check on the daemon binary -------------------------------------
+# --- 4. the pen cursor overlay ------------------------------------------------
+#
+# The hover dot's shape is a framework resource, so it can only be replaced by a
+# resource overlay on the `android` package (build.sh embeds one APK per shape and
+# size at the end of this file). Two details decide whether it works at all:
+#
+#   * it must be STATIC. An overlay in a read-only partition that targets `android`
+#     is immutable, so a non-static one can never be enabled at runtime.
+#   * it must live in /system/product/overlay, not /system/overlay.
+#
+# Only one is installed; the rest stay in $MODPATH/cursor so the app can swap them
+# and ask for a reboot.
+install_cursor_active() {
+    STORE="$MODPATH/cursor"
+    ACTIVE="$MODPATH/system/product/overlay/OpensungCursor.apk"
+    mkdir -p "${ACTIVE%/*}" 2>/dev/null || return 1
+    CHOICE=dot-m
+    [ -f "$STORE/choice" ] && CHOICE=$(cat "$STORE/choice" 2>/dev/null)
+    SRC="$STORE/OpensungCursor-$CHOICE.apk"
+    [ -f "$SRC" ] || SRC="$STORE/OpensungCursor-dot-m.apk"
+    [ -f "$SRC" ] || SRC=$(ls "$STORE"/OpensungCursor-*.apk 2>/dev/null | head -1)
+    if [ ! -f "$SRC" ]; then
+        ui_print "! no cursor theme to install: the dot will be the stock AOSP one"
+        return 1
+    fi
+    cp -f "$SRC" "$ACTIVE" || return 1
+    set_perm 0 0 0644 "$ACTIVE"
+    ui_print "- pen cursor: $(basename "$SRC" .apk)"
+}
+
+# --- 5. sanity check on the daemon binary -------------------------------------
 case "$(getprop ro.product.cpu.abi)" in
     arm64*) ABI=arm64-v8a ;;
     armeabi*) ABI=armeabi-v7a ;;

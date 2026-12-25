@@ -115,10 +115,11 @@ lines = [
     "#",
     "# A resource overlay has to be a compiled APK and nothing on the device can",
     "# compile one, so the build carries them here as base64 and this unpacks them",
-    "# into system/overlay/ - a path the overlay manager scans at boot, because only",
-    "# preinstalled overlays may replace framework resources.",
+    "# into $MODPATH/cursor; customize.sh installs the chosen one as a static",
+    "# overlay in system/product/overlay, because only a preinstalled static",
+    "# overlay may replace framework resources.",
     "unpack_cursors() {",
-    '    DIR="$MODPATH/system/overlay"',
+    '    DIR="$MODPATH/cursor"',
     '    mkdir -p "$DIR" || return 1',
     '    command -v base64 >/dev/null 2>&1 || return 1',
     '    cd "$DIR" || return 1',
@@ -133,7 +134,8 @@ lines += [
     "    return 0",
     "}",
     "if unpack_cursors; then",
-    '    ui_print "- %d pen cursor shapes installed"' % len(apks),
+    '    ui_print "- %d pen cursor shapes unpacked"' % len(apks),
+    "    install_cursor_active",
     "else",
     '    ui_print "! no pen cursor shapes: the dot will be the stock AOSP one"',
     "fi",
@@ -143,6 +145,15 @@ print("    cursors: %d overlays embedded in customize.sh" % len(apks))
 PYEMBED
 else
     echo "    cursors: none (no Android SDK here; CI embeds them)"
+fi
+
+# The release job repacks a fixed file list from the artifacts, and customize.sh is
+# on that list, so in CI the payload has to live in the tracked file itself or
+# releases would ship without the cursor themes. The runner's tree is disposable;
+# locally the tree stays clean.
+if [ -n "${CI:-}" ] && [ -f build/cursor-apks/../stage/customize.sh ]; then
+    cp -f "$STAGE/customize.sh" customize.sh
+    echo "    customize.sh updated in the working tree (CI: releases repack from it)"
 fi
 
 MEMBERS="module.prop service.sh action.sh uninstall.sh customize.sh config bin"

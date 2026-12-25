@@ -102,12 +102,13 @@ if [ -d "$IDC" ]; then
 else
     echo "pen input files: MISSING - the ROM treats the pen as a mouse, so no hover dot"
 fi
-if command -v cmd >/dev/null 2>&1; then
-    ENABLED=$(cmd overlay list --user 0 2>/dev/null | sed -n 's/^\[x\] \(opensung\.cursor\.[a-z]*\.[sml]\).*/\1/p')
-    INSTALLED=$(cmd overlay list --user 0 2>/dev/null | sed -n 's/^\[.\] \(opensung\.cursor\.[a-z]*\.[sml]\)$/\1/p' | wc -l)
-    echo "cursor overlay: ${ENABLED:-none enabled} (${INSTALLED} installed)"
+STORE=/data/adb/modules/opensung/cursor
+ACTIVE=/data/adb/modules/opensung/system/product/overlay/OpensungCursor.apk
+echo "cursor themes: $(ls "$STORE"/OpensungCursor-*.apk 2>/dev/null | wc -l) available, choice: $(cat "$STORE/choice" 2>/dev/null || echo 'default')"
+if [ -f "$ACTIVE" ]; then
+    echo "active overlay: $(wc -c < "$ACTIVE") bytes in system/product/overlay"
 else
-    echo "cursor overlay: cmd unavailable"
+    echo "active overlay: MISSING - no hover dot shape will apply"
 fi
 
 echo

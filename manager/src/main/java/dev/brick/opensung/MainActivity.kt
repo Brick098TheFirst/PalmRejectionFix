@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     onStartService = { startHoverService() },
                     onOpenExceptions = { screen = Screen.Exceptions },
                     onCursor = ::setCursor,
-                    onRestartUi = { restartUi() },
+                    onReboot = { reboot() },
                     onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
                     onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                     onShowTouches = ::setShowTouches,
@@ -160,9 +160,12 @@ class MainActivity : ComponentActivity() {
                     canDraw = HoverService.canDraw(this@MainActivity),
                     rootState = if (Root.available()) RootState.Granted else RootState.Denied,
                     serviceRunning = HoverService.isRunning,
-                    cursorEnabled = cursor.enabled,
-                    cursorInstalled = cursor.installed.size,
+                    cursorChoice = cursor.choice,
+                    cursorThemes = cursor.count,
+                    cursorPending = cursor.pending,
                     showTouches = cursor.showTouches,
+                    penFiles = cursor.penFiles,
+                    appVersion = BuildConfig.VERSION_NAME,
                 )
             }
             state = fresh
@@ -238,9 +241,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun restartUi() {
+    /** A static overlay is applied while the framework boots, so a change needs this. */
+    private fun reboot() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) { Cursor.restartUi() }
+            withContext(Dispatchers.IO) { Cursor.reboot() }
         }
     }
 
