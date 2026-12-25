@@ -1,20 +1,15 @@
 package dev.brick.opensung
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
@@ -44,19 +39,12 @@ class MainActivity : ComponentActivity() {
     // a plain var would not trigger recomposition: the picker would never open
     private var editingSlot by mutableStateOf<Int?>(null)
 
-    private val notifications = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* the service runs either way; the notification is just how it announces itself */ }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        // No permission dialogs: the module installs this app with -g and grants
+        // SYSTEM_ALERT_WINDOW / START_FOREGROUND through appops as root, so both
+        // the overlay and the notification are already allowed here.
         setContent {
             OpensungTheme {
                 ManagerScreen(
@@ -99,7 +87,7 @@ class MainActivity : ComponentActivity() {
                     daemonRunning = ModuleConfig.daemonRunning(),
                     canDraw = HoverService.canDraw(this@MainActivity),
                     rootState = if (Root.available()) RootState.Granted else RootState.Denied,
-                    serviceRunning = true,
+                    serviceRunning = HoverService.isRunning,
                 )
             }
             state = fresh

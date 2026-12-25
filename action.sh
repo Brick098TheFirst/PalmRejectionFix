@@ -155,7 +155,7 @@ fi
 if [ -f "$APK" ]; then
     if [ -z "$APP_V" ]; then
         echo
-        echo "installing opensung manager..."
+        echo "installing Opensung..."
         pm install -r -g "$APK" 2>&1 | tail -2
         if [ -z "$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1)" ]; then
             # signature mismatch: a re-signed build cannot update in place

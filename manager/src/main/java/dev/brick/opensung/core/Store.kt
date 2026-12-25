@@ -23,7 +23,8 @@ data class Slot(
  */
 data class Prefs(
     val iconEnabled: Boolean = true,
-    val leftEdge: Boolean = true,
+    /** the icon sits on the right edge unless the user moves it */
+    val leftEdge: Boolean = false,
     val verticalFraction: Float = 0.5f,
     val slots: List<Slot> = defaultSlots(),
 ) {

@@ -23,12 +23,17 @@ import dev.brick.opensung.core.Store
 import kotlin.concurrent.thread
 
 /**
- * Keeps the hover icon ready.
+ * Keeps the pen icon on screen.
  *
- * It does nothing at all - no window, no work - until opensungd says the pen is in
- * range. The heartbeat is what makes it fail safe: if the daemon stops talking,
- * the icon goes away within [HEARTBEAT_TIMEOUT_MS] instead of sitting on screen
- * as a button nobody answers.
+ * The icon is visible all the time - that is what the user asked for, and it is
+ * what makes it a predictable target. It hides [HIDE_AFTER_MS] after the pen
+ * stops hovering, so it is out of the way while fingers are drawing, and it comes
+ * straight back on the next hover.
+ *
+ * The daemon is still the only thing that knows the pen is up, so its heartbeat is
+ * what drives that: when the broadcasts stop for [HEARTBEAT_TIMEOUT_MS] the pen is
+ * treated as gone and the hide timer starts. A dead daemon therefore leaves the
+ * screen clean within ten seconds.
  */
 class HoverService : Service() {
 
@@ -37,25 +42,54 @@ class HoverService : Service() {
     private var lastPing = 0L
     private var penNear = false
 
+    private val hideAfterHover = Runnable {
+        overlay.hideMenu()
+        overlay.hideIcon()
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             val stale = System.currentTimeMillis() - lastPing > HEARTBEAT_TIMEOUT_MS
             if (penNear && stale) {
+                // the pen left without a "not near" broadcast, or the daemon died
                 penNear = false
-                overlay.hideMenu()
-                overlay.hideIcon()
+                scheduleHide()
             }
             handler.postDelayed(this, HEARTBEAT_TICK_MS)
         }
     }
 
+    private fun scheduleHide() {
+        handler.removeCallbacks(hideAfterHover)
+        handler.postDelayed(hideAfterHover, HIDE_AFTER_MS)
+    }
+
+    private fun cancelHide() {
+        handler.removeCallbacks(hideAfterHover)
+    }
+
+    /** Show the icon now, unless the user switched it off. */
+    private fun showIcon() {
+        cancelHide()
+        thread(name = "prefs") {
+            val prefs = Store.load(this)
+            handler.post {
+                overlay.update(prefs)
+                if (prefs.iconEnabled) overlay.showIcon()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         overlay = HoverOverlay(this)
         overlay.onAction = ::perform
         overlay.onMenuClosed = { }
         startInForeground()
         handler.postDelayed(heartbeat, HEARTBEAT_TICK_MS)
+        // the icon is part of the furniture: show it as soon as the service runs
+        if (canDraw(this)) showIcon()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -65,25 +99,26 @@ class HoverService : Service() {
                 lastPing = System.currentTimeMillis()
                 penNear = near
                 if (near) {
-                    // Store.load() may have to ask root, which must never happen
-                    // on the main thread (a Magisk prompt would block the service)
-                    thread(name = "prefs") {
-                        val prefs = Store.load(this)
-                        handler.post {
-                            overlay.update(prefs)
-                            overlay.showIcon()
-                        }
-                    }
+                    if (!overlay.iconVisible) showIcon() else cancelHide()
                 } else {
+                    // the pen left: close the menu at once, fade the icon out later
                     overlay.hideMenu()
-                    overlay.hideIcon()
+                    scheduleHide()
                 }
             }
 
             ACTION_RELOAD -> {
                 thread(name = "prefs") {
                     val prefs = Store.load(this)
-                    handler.post { overlay.update(prefs) }
+                    handler.post {
+                        overlay.update(prefs)
+                        if (prefs.iconEnabled) {
+                            if (!overlay.iconVisible) overlay.showIcon()
+                        } else {
+                            overlay.hideMenu()
+                            overlay.hideIcon()
+                        }
+                    }
                 }
             }
         }
@@ -91,7 +126,9 @@ class HoverService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         handler.removeCallbacks(heartbeat)
+        handler.removeCallbacks(hideAfterHover)
         overlay.destroy()
         super.onDestroy()
     }
@@ -141,9 +178,9 @@ class HoverService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_app)
+            .setSmallIcon(R.drawable.ic_pen)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Ready for the S Pen")
+            .setContentText("Pen menu ready")
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
@@ -162,6 +199,10 @@ class HoverService : Service() {
     }
 
     companion object {
+        /** True while the service is alive; the manager shows this instead of guessing. */
+        @Volatile
+        var isRunning = false
+
         const val ACTION_HOVER = "dev.brick.opensung.action.HOVER"
         const val ACTION_RELOAD = "dev.brick.opensung.action.RELOAD"
         const val EXTRA_NEAR = "near"
@@ -175,6 +216,9 @@ class HoverService : Service() {
          * (app_heartbeat_ms). Six seconds of silence means it is gone.
          */
         private const val HEARTBEAT_TIMEOUT_MS = 6000L
+
+        /** How long the icon stays after the pen leaves the screen. */
+        private const val HIDE_AFTER_MS = 10_000L
 
         /** Is the overlay permission granted? Without it no window can appear. */
         fun canDraw(context: Context): Boolean = Settings.canDrawOverlays(context)
