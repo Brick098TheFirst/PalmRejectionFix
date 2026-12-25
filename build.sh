@@ -24,7 +24,18 @@ ZIP="PalmRejectionFix-${VERSION}.zip"
 
 echo "==> logic tests (host)"
 $ZIG cc $CFLAGS -Wno-unused-function -o /tmp/palmguard_test tests/test_logic.c
-/tmp/palmguard_test
+# Keep the output: a failing check has to be readable from a CI run, and the raw
+# runner log is not reachable from everywhere. "::error::" lines become check
+# run annotations, which are readable through the API.
+if ! /tmp/palmguard_test > /tmp/palmguard_test.log 2>&1; then
+    cat /tmp/palmguard_test.log
+    echo "host: $(uname -srm), zig: $($ZIG version)"
+    grep '^FAIL' /tmp/palmguard_test.log | head -8 | while IFS= read -r line; do
+        echo "::error::logic test failed - $line"
+    done
+    exit 1
+fi
+tail -n 1 /tmp/palmguard_test.log
 
 echo "==> palmguard arm64-v8a"
 mkdir -p bin/arm64-v8a

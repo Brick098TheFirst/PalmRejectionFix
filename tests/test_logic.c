@@ -476,12 +476,16 @@ static void test_update_state_flow(void)
     drain_touch_events();
     CHECK(g.swallowed == 2);
 
-    /* the pen leaves and the hysteresis expires */
+    /* the pen leaves: the block is kept for the hysteresis window. The window
+       is widened for the assertion and then expired by hand, so this does not
+       depend on how fast the machine is. */
+    g.cfg.release_ms = 5000;
     e = ev_key(BTN_TOOL_PEN, 0);
     penstate_feed(&g.ps, &e, now_ms());
     update_state();
-    CHECK(g.bs.blocked == 1); /* still inside release_ms */
-    sleep_ms(200);
+    CHECK(g.bs.blocked == 1);
+    CHECK(g.touch[0].grabbed == 1);
+    g.bs.due = now_ms() - 1;
     update_state();
     CHECK(g.bs.blocked == 0);
     CHECK(g.touch[0].grabbed == 0);
