@@ -14,6 +14,8 @@ case "$(getprop ro.product.cpu.abi)" in
 esac
 BIN=$MODDIR/bin/$ABI/palmguard
 [ -f "$BIN" ] || BIN=$MODDIR/bin/arm64-v8a/palmguard
+# installing from a GitHub artifact extract drops the exec bit, so never rely on it
+chmod 755 "$BIN" 2>/dev/null
 
 if grep -qE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*0' "$CONF"; then
     NEW=1
@@ -37,7 +39,6 @@ if [ -f "$STATE/palmguard.pid" ]; then
 fi
 
 if [ "$NEW" = "1" ]; then
-    chmod 755 "$BIN" 2>/dev/null
     "$BIN" -c "$CONF" -s "$STATE" >/dev/null 2>&1 &
     echo "palmguard restarted"
 else
