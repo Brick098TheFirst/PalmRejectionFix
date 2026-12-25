@@ -1,0 +1,127 @@
+name: Build
+
+# Every push and pull request: run the logic tests, cross compile both ABIs,
+# verify the binaries and upload the module zip. Pushing a v* tag additionally
+# publishes a release with the zip attached.
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  build:
+    name: Tests and module zip
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # zig's PyPI wheel is a self-contained compiler; unpacking it avoids both
+      # a third-party action and any dependency on distro zig versions.
+      - name: Install zig ${{ env.ZIG_VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/zig"
+          python3 -m pip download --no-deps --quiet "ziglang==${ZIG_VERSION}" -d "$RUNNER_TEMP/wheel"
+          python3 -m zipfile -e "$RUNNER_TEMP"/wheel/ziglang-*.whl "$RUNNER_TEMP/zig"
+          echo "ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/zig/ziglang/zig" version
+
+      - name: Fail on warnings
+        run: |
+          $ZIG cc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -o /tmp/logic tests/test_logic.c
+          $ZIG cc -std=gnu11 -O2 -Wall -Wextra -Werror -target aarch64-linux-musl \
+            -static -fno-pie -no-pie -o /tmp/palmguard src/palmguard.c
+
+      - name: Logic tests, cross compile, package
+        run: ./build.sh
+
+      - name: Check binaries and zip
+        run: |
+          python3 - <<'PY'
+          import glob, struct, sys, zipfile
+
+          def elf(path):
+              d = open(path, 'rb').read()
+              if d[:4] != b'\x7fELF':
+                  sys.exit(f'{path}: not an ELF file')
+              elfclass = d[4]
+              e_type = struct.unpack('<H', d[16:18])[0]
+              e_machine = struct.unpack('<H', d[18:20])[0]
+              if elfclass == 2:
+                  phoff = struct.unpack('<Q', d[32:40])[0]
+                  phentsize = struct.unpack('<H', d[54:56])[0]
+                  phnum = struct.unpack('<H', d[56:58])[0]
+              else:
+                  phoff = struct.unpack('<I', d[28:32])[0]
+                  phentsize = struct.unpack('<H', d[42:44])[0]
+                  phnum = struct.unpack('<H', d[44:46])[0]
+              phdrs = [struct.unpack('<I', d[phoff + i * phentsize: phoff + i * phentsize + 4])[0]
+                       for i in range(phnum)]
+              return elfclass, e_type, e_machine, (3 in phdrs)
+
+          expected = {
+              'bin/arm64-v8a/palmguard': (2, 183),
+              'bin/armeabi-v7a/palmguard': (1, 40),
+          }
+          for path, (want_class, want_machine) in expected.items():
+              elfclass, e_type, machine, has_interp = elf(path)
+              assert elfclass == want_class, f'{path}: ELF class {elfclass}'
+              assert machine == want_machine, f'{path}: machine {machine}'
+              assert e_type == 2, f'{path}: not a static executable (e_type {e_type})'
+              assert not has_interp, f'{path}: has a dynamic loader'
+              print(f'ok {path}: static ELF{32 if elfclass == 1 else 64}, machine {machine}')
+
+          zips = glob.glob('PalmRejectionFix-*.zip')
+          assert len(zips) == 1, f'expected one module zip, found {zips}'
+          with zipfile.ZipFile(zips[0]) as z:
+              names = set(z.namelist())
+              for required in ('module.prop', 'service.sh', 'action.sh', 'uninstall.sh',
+                               'config/default.conf', 'bin/arm64-v8a/palmguard',
+                               'bin/armeabi-v7a/palmguard'):
+                  assert required in names, f'{zips[0]} is missing {required}'
+              for info in z.infolist():
+                  if info.filename.endswith('.sh') or '/palmguard' in info.filename:
+                      assert (info.external_attr >> 16) & 0o111, f'{info.filename} is not executable'
+          print(f'ok {zips[0]}: {len(names)} entries, module files present and executable')
+          PY
+
+      - name: Upload module zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: PalmRejectionFix
+          path: PalmRejectionFix-*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download module zip
+        uses: actions/download-artifact@v4
+        with:
+          name: PalmRejectionFix
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" PalmRejectionFix-*.zip --title "$TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
