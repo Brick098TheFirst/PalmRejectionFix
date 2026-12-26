@@ -9,6 +9,8 @@ data class ManagerState(
     val enabled: Boolean = true,
     val prefs: Prefs = Prefs(),
     val status: Map<String, String> = emptyMap(),
+    /** config.conf as it stands: the same file the daemon reads */
+    val config: Map<String, String> = emptyMap(),
     val daemonRunning: Boolean = false,
     val canDraw: Boolean = false,
     val rootState: RootState = RootState.Unknown,

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -72,7 +73,9 @@ class MainActivity : ComponentActivity() {
                     onRefresh = { refresh() },
                     onRequestOverlay = ::requestOverlay,
                     onStartService = { startHoverService() },
+                    onConfig = ::setConfig,
                     onOpenExceptions = { screen = Screen.Exceptions },
+                    onReset = ::resetConfig,
                     onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
                     onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                     onShowTouches = ::setShowTouches,
@@ -150,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     enabled = ModuleConfig.enabled(),
                     prefs = prefs,
                     status = ModuleConfig.status(),
+                    config = ModuleConfig.values(),
                     daemonRunning = ModuleConfig.daemonRunning(),
                     canDraw = HoverService.canDraw(this@MainActivity),
                     rootState = if (Root.available()) RootState.Granted else RootState.Denied,
@@ -170,6 +174,25 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { ModuleConfig.setEnabled(on, cacheDir) }
             if (!ok) state = state.copy(enabled = !on)
+            refresh()
+        }
+    }
+
+    /** One key in config.conf, applied by restarting the daemon through action.sh. */
+    private fun setConfig(key: String, value: String) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                ModuleConfig.setValue(key, value, cacheDir)
+            }
+            if (!ok) toast("Could not write config.conf")
+            refresh()
+        }
+    }
+
+    private fun resetConfig() {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { ModuleConfig.reset(cacheDir) }
+            if (!ok) toast("Could not reset config.conf")
             refresh()
         }
     }
@@ -234,6 +257,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // --- permissions and service ----------------------------------------------
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
 
     private fun requestOverlay() {
         startActivity(
