@@ -161,6 +161,11 @@ icon is **not** removed when you press it: it stays on screen beside the menu an
 ten seconds after you stop, which is what makes it predictable with a pen. Tapping it
 again closes the menu - so the icon is a toggle.
 
+**The menu is on the same ten-second timer.** Opening it with the pen and then putting
+the pen down does not dismiss it: the card stays where it is, so a finger (or the pen
+again) can still pick something within those ten seconds. A tap anywhere outside the
+card, on the icon, or a pick closes it at once, as before.
+
 A Material 3 card opens next to it with up to five shortcuts: any installed app, plus
 a **Screenshot** action that uses root `screencap` and publishes through MediaStore, so
 it lands in `Pictures/Screenshots` and shows up in the gallery with no permission
