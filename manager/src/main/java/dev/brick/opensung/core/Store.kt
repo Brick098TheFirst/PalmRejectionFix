@@ -49,6 +49,12 @@ enum class ThemeMode(val key: String, val title: String) {
  */
 data class Prefs(
     val iconEnabled: Boolean = true,
+    /**
+     * Hide the icon ten seconds after the pen stops. Off by default: with the pen
+     * away nothing can bring the icon back, so hiding it would leave a finger with no
+     * way to reach the menu at all.
+     */
+    val iconIdleHide: Boolean = false,
     /** the icon sits on the right edge unless the user moves it */
     val leftEdge: Boolean = false,
     val verticalFraction: Float = 0.5f,
@@ -113,6 +119,7 @@ object Store {
         prefs.penActions.forEach { (key, slot) -> actions.put(key, slotJson(slot)) }
         return JSONObject()
             .put("iconEnabled", prefs.iconEnabled)
+            .put("iconIdleHide", prefs.iconIdleHide)
             .put("leftEdge", prefs.leftEdge)
             .put("verticalFraction", prefs.verticalFraction.toDouble())
             .put("slots", slotsJson(prefs.slots.take(Prefs.SLOT_COUNT)))
@@ -156,6 +163,7 @@ object Store {
 
         Prefs(
             iconEnabled = json.optBoolean("iconEnabled", true),
+            iconIdleHide = json.optBoolean("iconIdleHide", false),
             leftEdge = json.optBoolean("leftEdge", false),
             verticalFraction = json.optDouble("verticalFraction", 0.5).toFloat(),
             slots = slots.take(Prefs.SLOT_COUNT),

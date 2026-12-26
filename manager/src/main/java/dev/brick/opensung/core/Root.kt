@@ -1,6 +1,7 @@
 package dev.brick.opensung.core
 
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Everything the app does to the module goes through here.
@@ -18,11 +19,40 @@ object Root {
     /** Is a working root shell available? */
     fun available(): Boolean = run("su", "-c", "id").out.contains("uid=0")
 
+    /**
+     * How long a root call may take before it is given up on.
+     *
+     * A superuser prompt that nobody answers used to hang the caller for ever, and
+     * the caller is usually the hover service: no icon, no menu, and nothing in the
+     * UI to say why. The module grants root to this app when it installs (and again
+     * on every boot), so a prompt should not appear at all - this is the belt for
+     * when it does.
+     */
+    private const val TIMEOUT_S = 20L
+
     /** Run a command, never throwing: failures come back as a non-zero code. */
     fun run(vararg argv: String): Result = try {
         val process = ProcessBuilder(*argv).redirectErrorStream(true).start()
-        val out = process.inputStream.bufferedReader().use { it.readText() }
-        Result(process.waitFor(), out)
+        // the output has to be drained on its own thread: reading it inline blocks
+        // on a process that is waiting for a prompt
+        var out = ""
+        val reader = Thread {
+            out = try {
+                process.inputStream.bufferedReader().use { it.readText() }
+            } catch (t: Throwable) {
+                ""
+            }
+        }
+        reader.isDaemon = true
+        reader.start()
+        if (!process.waitFor(TIMEOUT_S, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(500)
+            Result(-1, "timed out after ${TIMEOUT_S}s (a superuser prompt nobody answered?)")
+        } else {
+            reader.join(500)
+            Result(process.exitValue(), out)
+        }
     } catch (t: Throwable) {
         Result(-1, t.message ?: t.javaClass.simpleName)
     }

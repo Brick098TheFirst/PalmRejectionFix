@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onTogglePalmRejection = ::setPalmRejection,
                     onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
+                    onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
                     onEdge = { left -> savePrefs(state.prefs.copy(leftEdge = left)) },
                     onPosition = { fraction -> savePrefs(state.prefs.copy(verticalFraction = fraction)) },
                     onSlotClick = ::openPicker,

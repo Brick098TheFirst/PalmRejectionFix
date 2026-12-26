@@ -29,12 +29,12 @@ import kotlin.concurrent.thread
 /**
  * Keeps the pen icon and the floating menu, and runs the pen-button gestures.
  *
- * One rule decides whether the icon and the menu are on screen: they stay while the pen
- * is in range or for [HIDE_AFTER_MS] after anything last happened - a hover, a tap on
- * the icon, a menu closing or a menu entry being picked. Every path feeds the same
- * `lastActivity`, and both windows are governed by it, so lifting the pen no longer
- * takes the menu away on the spot: open it with the pen, put the pen down, and it is
- * still there ten seconds later.
+ * The menu is a popup and the icon is a button, so they are governed separately. Both
+ * count the same `lastActivity` - a hover, a tap on the icon, a tap outside the card, a
+ * menu entry - and the menu closes [HIDE_AFTER_MS] after it. The icon stays put unless
+ * "Hide when idle" is on, because a finger cannot summon a hidden icon back: only the
+ * pen sends hover events. Off by default, the menu is reachable with a finger at any
+ * time, which is the point.
  *
  * The daemon is still the only thing that knows the pen is up, so its heartbeat is
  * what drives the "in range" part; when the broadcasts stop for
@@ -123,23 +123,32 @@ class HoverService : Service() {
     // --- icon -----------------------------------------------------------------
 
     /**
-     * The whole visibility rule, in one place, for the icon and the menu alike: they
-     * stay while the pen is in range, or for [HIDE_AFTER_MS] after anything last
-     * happened - a hover event, a tap on the icon, the menu closing, a menu entry.
+     * The whole visibility rule, in one place, and the two windows do not have to
+     * agree any more:
      *
-     * The menu is not taken away when the pen leaves range any more. It used to be,
-     * which meant opening it with the pen and putting the pen down made it vanish in
-     * the same instant. Now it fades on the same ten-second timer as the icon, and a
-     * tap anywhere outside still closes it at once.
+     *  * the **menu** stays while the pen is in range or for [HIDE_AFTER_MS] after
+     *    anything last happened - a hover, a tap on the icon, a tap on the card, a
+     *    menu entry - and then closes. It is a popup; it should not live for ever.
+     *  * the **icon** stays as long as it may be useful, which by default is always
+     *    (while "Show icon" is on). The idle fade is opt-in through "Hide when idle",
+     *    because a hidden icon cannot be reached with a finger at all: only the pen
+     *    brings it back.
      */
     private fun updateOverlay(now: Long) {
-        val active = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
-        if (!active) {
-            if (overlay.menuVisible) overlay.hideMenu()
-            if (overlay.iconVisible) overlay.hideIcon()
-            return
+        val recent = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
+
+        // the menu is a popup: it goes away ten seconds after the last interaction
+        if (overlay.menuVisible && !recent) overlay.hideMenu()
+
+        // the icon only goes away when the user asked for that. With "Hide when idle"
+        // on, the pen is the only thing that can bring it back - which is fine as a
+        // choice and useless as a default, because a finger cannot summon it.
+        val keepIcon = recent || !prefsCache.iconIdleHide
+        if (keepIcon) {
+            if (!overlay.iconVisible) overlay.showIcon()
+        } else if (overlay.iconVisible) {
+            overlay.hideIcon()
         }
-        if (!overlay.iconVisible) overlay.showIcon()
     }
 
     /** Re-read the settings after the manager changed them. */

@@ -22,6 +22,7 @@ fun MenuTab(
     onSlotClick: (Int) -> Unit,
     onClearSlot: (Int) -> Unit,
     onToggleIcon: (Boolean) -> Unit,
+    onToggleIdleHide: (Boolean) -> Unit,
     onEdge: (Boolean) -> Unit,
     onPosition: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -44,6 +45,13 @@ fun MenuTab(
                 title = "Show icon",
                 checked = prefs.iconEnabled,
                 onChange = onToggleIcon,
+            )
+            ToggleRow(
+                title = "Hide when idle",
+                checked = prefs.iconIdleHide,
+                onChange = onToggleIdleHide,
+                detail = "Off: the icon stays on screen, so a finger can use it too. On: it " +
+                    "fades ten seconds after the pen stops, and only a pen brings it back.",
             )
             Text(
                 text = "Edge",

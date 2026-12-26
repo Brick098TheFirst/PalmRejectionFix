@@ -159,10 +159,12 @@ class HoverOverlay(private val context: Context) {
         positionMenu(params, width)
 
         card.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                hideMenu()
-                onMenuClosed?.invoke()
-            }
+            // A touch anywhere else is not a dismissal any more: with the menu opened
+            // by the pen, the next thing that happens is usually a finger reaching for
+            // the card, and the card used to vanish under it. The touch restarts the
+            // timer instead, so the menu still goes away on its own; tapping the icon
+            // or picking an entry closes it at once.
+            if (event.action == MotionEvent.ACTION_OUTSIDE) onMenuClosed?.invoke()
             false
         }
 
