@@ -26,6 +26,7 @@ import dev.brick.opensung.core.Store
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
+import dev.brick.opensung.ui.DrawTestScreen
 import dev.brick.opensung.ui.ExceptionsScreen
 import dev.brick.opensung.ui.ManagerScreen
 import dev.brick.opensung.ui.ManagerState
