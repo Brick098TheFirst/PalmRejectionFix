@@ -70,7 +70,7 @@
             android:name=".HoverReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="dev.brick.opensung.HOVER" />
+                <action android:name="com.smileyface.opensung.HOVER" />
             </intent-filter>
         </receiver>
 
@@ -83,12 +83,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- a finger touched the glass: the pen-only menu gets out of the way -->
+        <receiver
+            android:name=".FingerReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.smileyface.opensung.FINGER" />
+            </intent-filter>
+        </receiver>
+
         <!-- pen button gestures, decided in the daemon and executed here -->
         <receiver
             android:name=".PenButtonReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="dev.brick.opensung.PENBUTTON" />
+                <action android:name="com.smileyface.opensung.PENBUTTON" />
             </intent-filter>
         </receiver>
 

@@ -8,8 +8,8 @@ import dev.brick.opensung.overlay.HoverService
 /**
  * Receives the hover state from opensungd.
  *
- * The daemon is root and sends `am broadcast -a dev.brick.opensung.HOVER -p
- * dev.brick.opensung --ei near 1 --es reason "..."` on every transition, plus a
+ * The daemon is root and sends `am broadcast -a com.smileyface.opensung.HOVER -p
+ * com.smileyface.opensung --ei near 1 --es reason "..."` on every transition, plus a
  * heartbeat while the pen is up. This receiver is exported because root is a
  * different uid; a spoofed broadcast can at most make the icon appear, which is
  * harmless.

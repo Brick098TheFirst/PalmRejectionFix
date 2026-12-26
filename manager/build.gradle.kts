@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.brick.opensung"
+        applicationId = "com.smileyface.opensung"
         minSdk = 29
         targetSdk = 37
         // the workflow passes these from module.prop so app and module never drift

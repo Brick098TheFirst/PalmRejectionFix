@@ -49,6 +49,15 @@ class HoverService : Service() {
     private var lastPing = 0L
     private var penNear = false
 
+    /**
+     * A hand touched the screen: the icon and the menu are gone until the pen comes back.
+     *
+     * The menu is a pen control, so a finger anywhere dismisses it immediately - and
+     * "immediately" has to outrank the idle timer, which would otherwise bring the icon
+     * back on the next tick. Only a fresh pen approach clears it.
+     */
+    private var suspended = false
+
     /** When anything last happened, in elapsed-realtime-ish millis. */
     private var lastActivity = 0L
 
@@ -90,10 +99,26 @@ class HoverService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_FINGER -> {
+                // A finger anywhere: the open menu and the icon both go, and stay gone
+                // until the pen comes back. Only when the menu is open, though - a palm
+                // landing while the pen writes is a finger contact too, and the icon is
+                // not in the way then; hiding it on every palm touch would take the icon
+                // away for the whole of a writing session, and only the pen can bring it
+                // back.
+                if (!overlay.menuVisible) return START_STICKY
+                suspended = true
+                lastActivity = 0
+                overlay.hideMenu()
+                overlay.hideIcon()
+            }
+
             ACTION_HOVER -> {
                 val near = intent.getIntExtra(EXTRA_NEAR, 0) == 1
                 val now = System.currentTimeMillis()
                 lastPing = now
+                // a fresh approach, not a heartbeat: the pen is back in play
+                if (near && !penNear) suspended = false
                 lastActivity = now
                 penNear = near
                 // the pen leaving range starts the ten-second timer, it does not
@@ -104,6 +129,7 @@ class HoverService : Service() {
             ACTION_RELOAD -> applyPrefs()
 
             ACTION_PENBUTTON -> {
+                suspended = false
                 lastActivity = System.currentTimeMillis()
                 Gesture.from(intent.getStringExtra(EXTRA_GESTURE))?.let(::runGesture)
             }
@@ -136,8 +162,13 @@ class HoverService : Service() {
      *    brings it back.
      */
     private fun updateOverlay(now: Long) {
-        val recent = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
         penInRange = penNear
+        if (suspended) {
+            if (overlay.menuVisible) overlay.hideMenu()
+            if (overlay.iconVisible) overlay.hideIcon()
+            return
+        }
+        val recent = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
 
         // the menu is a popup: it goes away ten seconds after the last interaction
         if (overlay.menuVisible && !recent) overlay.hideMenu()
@@ -337,6 +368,8 @@ class HoverService : Service() {
         const val ACTION_HOVER = "dev.brick.opensung.action.HOVER"
         const val ACTION_RELOAD = "dev.brick.opensung.action.RELOAD"
         const val ACTION_PENBUTTON = "dev.brick.opensung.action.PENBUTTON"
+        /** A finger touched the screen: hide the pen-only windows at once. */
+        const val ACTION_FINGER = "dev.brick.opensung.action.FINGER"
         const val EXTRA_NEAR = "near"
         const val EXTRA_GESTURE = "gesture"
 
@@ -368,6 +401,28 @@ class HoverService : Service() {
             } catch (t: Throwable) {
                 // starting a foreground service from the background can be refused
                 // on Android 12+; the module's service.sh starts it at boot anyway
+            }
+        }
+
+        /**
+         * The daemon saw a hand land on the glass. Routed through the service so it is
+         * the one thing that owns the windows; if the service is not up there is nothing
+         * on screen to dismiss.
+         */
+        fun onFingerDown(context: Context) {
+            if (!isRunning) return
+            val forward = Intent(context, HoverService::class.java).setAction(ACTION_FINGER)
+            try {
+                // the same call the hover channel uses: this runs from a broadcast while
+                // the app is in the background, and only a foreground start is allowed there
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(forward)
+                } else {
+                    context.startService(forward)
+                }
+            } catch (t: Throwable) {
+                // refused, or the service died between the check and the call: nothing
+                // on screen to hide
             }
         }
 

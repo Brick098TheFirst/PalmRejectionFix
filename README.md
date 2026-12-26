@@ -1,4 +1,4 @@
-<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung">
+<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung Manager">
 
 # Opensung
 
@@ -136,7 +136,7 @@ probe /dev/input/event4 "sec_e-pen" [driver wacom_w90xx] -> PEN (pen-like name)
 the pen and the touch nodes, which is what to look at when a ROM reports the pen
 in a way nothing else explains.
 
-## The pen menu (Opensung)
+## The pen menu (Opensung Manager)
 
 The module ships a companion app. It is installed **while the module is being
 flashed**, not at boot: the installer runs as root with the package manager up, so
@@ -178,9 +178,28 @@ it is, it does not fade, and it is **pen only**.
 
 **Pen only, deliberately.** Every window in the menu ignores fingers: `MotionEvent` tells
 a stylus from a hand by its tool type, so a finger on the icon does nothing - it does not
-open it, does not drag it, and does not make anything disappear. The touch is still
-swallowed, because an overlay window cannot hand a touch back to the app below; it is
-swallowed silently, which is the trade for a menu a resting hand cannot wreck.
+open it, does not drag it, and does not pick anything. The touch is still swallowed,
+because an overlay window cannot hand a touch back to the app below; it is swallowed
+silently, which is the trade for a menu a resting hand cannot wreck.
+
+**But a finger anywhere makes it all go away.** A menu you cannot dismiss with a finger is
+a menu you are stuck with, so the daemon - which reads the touch nodes on every poll anyway -
+sends `com.smileyface.opensung.FINGER` the moment it sees a finger land:
+
+```
+am broadcast -a com.smileyface.opensung.FINGER -p com.smileyface.opensung -f 0x20
+```
+
+One broadcast per new contact, at most every 250 ms, because `am broadcast` costs a process
+and the app only needs to know *that* a hand arrived, not where it went. If the menu is
+open, both the menu and the icon go, and they stay gone until the pen comes back into
+range or the pen button is pressed: the idle timer never resurrects the icon under a
+resting hand. Fingers still cannot *use* anything - this only ever dismisses.
+
+It is deliberately the **open menu** that a finger clears. A palm landing while the pen is
+writing is a finger contact as well, and hiding the icon on every one of those would take
+it away for the whole of a writing session, with only the pen able to bring it back - so a
+finger is only listened to when there is a menu on screen to dismiss.
 
 **The menu is a popup, and it does fade.** Ten seconds after the last interaction, or as
 soon as you tap the icon again or pick something. A pen touch **outside** the card
@@ -193,11 +212,17 @@ movement passes the touch slop the window follows, and it stays exactly where yo
 a drag and a slider can never disagree. A press that does not move is still a tap, and the
 disc gives under the pen and springs back.
 
+**An open menu moves with the icon.** Drag the icon with the menu showing and the card
+travels with it; a ring re-lays itself out around the icon as it goes, without pushing the
+icon away from the pen that is holding it (the edge nudge waits for the drop). Positions
+are re-applied through `updateViewLayout` at most every 40 ms, which is faster than the eye
+and slower than the event stream.
+
 **Menu style: shape, look, animation.** **Eight** shortcuts, arranged the way you want:
 
 | Setting | Choices | What it changes |
 | --- | --- | --- |
-| Shape | **List**, **Ring**, **Grid**, **Strip** | a card with names, a ring of bubbles around the icon, a two-column card of icons, or a single row of icons. The ring grows with the number of entries and moves the icon aside when it would run off the screen, then slides it back |
+| Shape | **List**, **Ring**, **Grid**, **Strip** | a card with names, a ring of bubbles around the icon, a two-column card of icons, or a single row of icons. The ring grows with the number of entries, and when it would run off the screen it **moves the icon window itself** towards the middle (a 48 dp window clips anything drawn outside it, so the old view-translation only moved the ring) and puts it back when the menu closes |
 | Look | **Dark**, **Light**, **Glass** | what the plates are made of: dark and opaque, light with dark glyphs, or half see-through |
 | Labels | on / off | list only: the app's name beside its icon, or the icon alone |
 | Animation | **Scale**, **Fade**, **Slide**, **Drop** | scale springs out of the icon, slide comes from the icon towards the middle, drop settles the last few pixels, fade just appears |
@@ -399,7 +424,7 @@ app rather than an inverted one.
 pen node, so the daemon pushes it:
 
 ```
-am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
+am broadcast -a com.smileyface.opensung.HOVER -p com.smileyface.opensung \
    --ei near 1 --ei heartbeat 0 --es reason "sec_e-pen (pen bit set)"
 ```
 
@@ -567,7 +592,7 @@ in the config to whatever the pen and touchscreen actually are.
 | Symptom | Fix |
 | --- | --- |
 | a **superuser prompt** appears when the icon is used | the module installs the app and grants it root, so this only happens to a hand-installed copy or when Magisk's database was unreadable at install. Flash the module again - `customize.sh` writes the policy, and `service.sh` re-writes it on every boot |
-| the icon only appears **after opening the app** | the boot start failed; check `/data/adb/opensung/opensungd.log` for `could not start the hover service`, then `su -c 'am start-foreground-service -n dev.brick.opensung/dev.brick.opensung.overlay.HoverService'`. A reboot after flashing is required for the first start |
+| the icon only appears **after opening the app** | the boot start failed; check `/data/adb/opensung/opensungd.log` for `could not start the hover service`, then `su -c 'am start-foreground-service -n com.smileyface.opensung/dev.brick.opensung.overlay.HoverService'`. A reboot after flashing is required for the first start |
 | tapping the icon with a **finger** does nothing | that is the design: the menu is pen only. Use the pen, or map **Pen menu** to a pen-button gesture |
 | log says `no opensungd binary for ABI` | the module zip is incomplete / wrong ABI; reinstall |
 | log says `cannot set grab on …: Permission denied` | not running as root — check Magisk is active |
@@ -588,7 +613,7 @@ service is running (it is started at boot by `service.sh` and by the app's boot
 receiver; opening the app is never required). Then work down this list:
 
 1. **Is the app installed?** There is no icon without it. Check with
-   `dumpsys package dev.brick.opensung | grep versionCode`. If it is missing, the
+   `dumpsys package com.smileyface.opensung | grep versionCode`. If it is missing, the
    module build you flashed either predates the app (every release before 2.0.0
    has no `app/` inside) or the install lost a race with the package manager.
 2. **Fix it in one tap:** Magisk -> Opensung -> **Action**. The report now prints
@@ -601,7 +626,7 @@ receiver; opening the app is never required). Then work down this list:
 4. **Does the app work at all?** Fake a hover, no pen needed:
 
    ```
-   su -c 'am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung --ei near 1 --es reason manual'
+   su -c 'am broadcast -a com.smileyface.opensung.HOVER -p com.smileyface.opensung --ei near 1 --es reason manual'
    ```
 
    The icon should appear and stay. If it does, the app is healthy and
@@ -713,13 +738,26 @@ build.sh               tests + cross compile + zip
 .github/workflows/     CI: build, verify, artifact, release
 ```
 
+### The app's name and package
+
+The app is **Opensung Manager**, `com.smileyface.opensung`. Up to 2.6.0 it was
+`dev.brick.opensung`, which is also still the **namespace of its Kotlin code**, so the
+component names keep the old prefix: the hover service is
+`com.smileyface.opensung/dev.brick.opensung.overlay.HoverService`. Only the application id
+changed - renaming the source packages would have churned every file for no behaviour.
+
+Flashing 2.7.0 or later removes the old app (`pm uninstall dev.brick.opensung`) so you are
+not left with two icons and a second hover service holding the overlay grant, and rewrites
+a stored `app_package = dev.brick.opensung` in `/data/adb/opensung/config.conf` to the new id. Your
+settings live in `/data/adb/opensung/`, not in the app, so neither step loses anything.
+
 ### The companion app and the hover channel
 
 `Opensung` draws the pen menu and holds the settings. It cannot read the
 pen device itself, so `opensungd` pushes the hover state to it:
 
 ```
-am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
+am broadcast -a com.smileyface.opensung.HOVER -p com.smileyface.opensung \
    --ei near 1 --ei heartbeat 0 --es reason "sec_e-pen (pen bit set)"
 ```
 
@@ -755,8 +793,8 @@ am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
 This module was written with **AI assistance** — the research, the C daemon, the
 tests and this README were produced by an AI agent (Arena.ai Agent Mode) working
 from the hardware details above, and nothing in it is a copy of closed source. The
-launcher icon is **generated artwork** (asked for by the user, made with an image model
-and keyed into the foreground/background layers the adaptive icon uses); `assets/icon-source.png`
-is the untouched output, so it can be re-exported or replaced.
+launcher icon is **the user's own drawing**, a hand-written vector
+(`manager/src/main/res/drawable/ic_launcher_foreground.xml` over a hand-made background),
+not generated artwork - an AI-made icon was tried in 2.6.0 and rejected.
 Everything is plain, readable source in this repository: read it before you flash
 it, and open an issue with the log if it misbehaves on your tablet.

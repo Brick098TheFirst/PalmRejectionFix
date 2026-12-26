@@ -803,11 +803,18 @@ static void test_app_ping(void)
     /* ... unless heartbeats are switched off */
     CHECK(app_ping_due(1, 1, 1000, 999999, 0) == 0);
 
+    /* a finger contact is reported once per gesture, not once per event */
+    CHECK(finger_ping_due(0, 100000, 250) == 1);
+    CHECK(finger_ping_due(100000, 100100, 250) == 0);
+    CHECK(finger_ping_due(100000, 100250, 250) == 1);
+    /* a zero gap means "every contact", which is what trace testing wants */
+    CHECK(finger_ping_due(100000, 100001, 0) == 1);
+
     /* app_package = off disables the whole channel */
     CHECK(cfg_apply(&c, "app_package", "off") == 0);
     CHECK(c.app_package[0] == '\0');
-    CHECK(cfg_apply(&c, "app_package", "dev.brick.opensung") == 0);
-    CHECK(strcmp(c.app_package, "dev.brick.opensung") == 0);
+    CHECK(cfg_apply(&c, "app_package", "com.smileyface.opensung") == 0);
+    CHECK(strcmp(c.app_package, "com.smileyface.opensung") == 0);
 }
 
 static void test_reasons(void)

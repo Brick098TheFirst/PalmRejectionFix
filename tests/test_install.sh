@@ -76,8 +76,8 @@ scenario() {
                 # `pm list packages` is asked both ways: the installer's own check
                 # wants the bare line, the uid lookup wants -U
                 case " $* " in
-                    *" -U "*) echo "package:dev.brick.opensung uid:10123" ;;
-                    *) echo "package:dev.brick.opensung" ;;
+                    *" -U "*) echo "package:com.smileyface.opensung uid:10123" ;;
+                    *) echo "package:com.smileyface.opensung" ;;
                 esac
                 return 0
                 ;;
