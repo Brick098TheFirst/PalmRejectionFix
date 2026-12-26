@@ -1,6 +1,6 @@
 id=opensung
 name=Opensung
-version=2.3.1
-versionCode=20301
+version=2.3.2
+versionCode=20302
 author=Brick098TheFirst
 description=Blocks all finger touch input while an S Pen is hovering, and puts a Material 3 pen menu on screen (5 configurable shortcuts: apps, screenshot). Restores Samsung-style palm rejection on Galaxy tablets running custom ROMs. Detects passive EMR and Bluetooth/Air S Pens. Logs which device and driver it found, why, and what it is doing.

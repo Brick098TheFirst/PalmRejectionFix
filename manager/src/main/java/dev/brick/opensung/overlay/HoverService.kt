@@ -29,11 +29,12 @@ import kotlin.concurrent.thread
 /**
  * Keeps the pen icon and the floating menu, and runs the pen-button gestures.
  *
- * One rule decides whether the icon is on screen: it is visible while the pen is in
- * range or for [HIDE_AFTER_MS] after anything last happened - a hover, a tap on the
- * icon, picking a menu entry. Every path feeds the same `lastActivity`, so taking the
- * pen away right after using the menu no longer hides the icon instantly while
- * hovering does something different: there is only one timer.
+ * One rule decides whether the icon and the menu are on screen: they stay while the pen
+ * is in range or for [HIDE_AFTER_MS] after anything last happened - a hover, a tap on
+ * the icon, a menu closing or a menu entry being picked. Every path feeds the same
+ * `lastActivity`, and both windows are governed by it, so lifting the pen no longer
+ * takes the menu away on the spot: open it with the pen, put the pen down, and it is
+ * still there ten seconds later.
  *
  * The daemon is still the only thing that knows the pen is up, so its heartbeat is
  * what drives the "in range" part; when the broadcasts stop for
@@ -55,7 +56,7 @@ class HoverService : Service() {
         override fun run() {
             val now = System.currentTimeMillis()
             if (lastPing > 0 && now - lastPing > HEARTBEAT_TIMEOUT_MS) penNear = false
-            updateIcon(now)
+            updateOverlay(now)
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -94,8 +95,9 @@ class HoverService : Service() {
                 lastPing = now
                 lastActivity = now
                 penNear = near
-                if (!near) overlay.hideMenu()
-                updateIcon(now)
+                // the pen leaving range starts the ten-second timer, it does not
+                // dismiss the menu the pen has just opened
+                updateOverlay(now)
             }
 
             ACTION_RELOAD -> applyPrefs()
@@ -121,24 +123,23 @@ class HoverService : Service() {
     // --- icon -----------------------------------------------------------------
 
     /**
-     * The whole visibility rule, in one place: the pen is in range, or something
-     * happened in the last [HIDE_AFTER_MS]. "Something" is a hover event, a tap on the
-     * icon, or the menu closing - so pressing the button with the pen and then taking
-     * the pen away keeps it on screen for the full ten seconds before it fades.
+     * The whole visibility rule, in one place, for the icon and the menu alike: they
+     * stay while the pen is in range, or for [HIDE_AFTER_MS] after anything last
+     * happened - a hover event, a tap on the icon, the menu closing, a menu entry.
      *
-     * An open menu does not hide the icon any more: it used to be removed the moment
-     * it was tapped, which read as the button disappearing instantly. The menu is
-     * placed beside the icon, so both can be on screen.
+     * The menu is not taken away when the pen leaves range any more. It used to be,
+     * which meant opening it with the pen and putting the pen down made it vanish in
+     * the same instant. Now it fades on the same ten-second timer as the icon, and a
+     * tap anywhere outside still closes it at once.
      */
-    private fun updateIcon(now: Long) {
-        val keep = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
-        if (keep) {
-            if (!overlay.iconVisible) overlay.showIcon()
-        } else if (!overlay.menuVisible && overlay.iconVisible) {
-            // the menu owns the screen while it is open; once it closes, the rule
-            // above decides and this branch takes the icon away
-            overlay.hideIcon()
+    private fun updateOverlay(now: Long) {
+        val active = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
+        if (!active) {
+            if (overlay.menuVisible) overlay.hideMenu()
+            if (overlay.iconVisible) overlay.hideIcon()
+            return
         }
+        if (!overlay.iconVisible) overlay.showIcon()
     }
 
     /** Re-read the settings after the manager changed them. */
@@ -154,7 +155,7 @@ class HoverService : Service() {
                     overlay.hideIcon()
                 } else {
                     lastActivity = System.currentTimeMillis()
-                    updateIcon(lastActivity)
+                    updateOverlay(lastActivity)
                 }
             }
         }
