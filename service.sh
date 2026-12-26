@@ -19,8 +19,60 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
 # app then simply never appears, with nothing in the UI to say why. So the
 # install runs in the background: wait for boot_completed, retry, and record the
 # outcome either way.
+# --- root for the app ---------------------------------------------------------
+#
+# Magisk keeps its superuser policy in a sqlite database, and the app is part of this
+# module: the user granted it root by flashing the module, so asking again with a
+# prompt on first launch is noise. Writing the policy for the app's uid means the
+# app's `su` calls simply work - and a prompt that nobody answers can no longer hang
+# the hover service at boot.
+#
+# The uid is read from the package manager rather than assumed: it is assigned at
+# install time and differs on every device.
+MAGISK_DATA=${MAGISK_DATA:-/data/adb/magisk}
+
+app_uid() {
+    pm list packages -U 2>/dev/null \
+        | awk -v p="package:$APP_PKG" '$1 == p { for (i = 1; i <= NF; i++) if ($i ~ /^uid:/) { sub("uid:", "", $i); print $i; exit } }'
+}
+
+grant_root() {
+    [ -d "$MAGISK_DATA" ] || return 1
+    command -v magisk >/dev/null 2>&1 || return 1
+    APP_UID=$(app_uid)
+    if [ -z "$APP_UID" ]; then
+        APP_UID=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -1)
+    fi
+    [ -n "$APP_UID" ] || return 1
+    # policy 2 = allow, until 0 = no expiry, logging on so it shows in the Magisk log
+    magisk --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1
+}
+
 app_version() {
     dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1
+}
+
+# Starting a foreground service from a root shell works, but not while the user is
+# still locked or the package manager is not ready yet - both are normal this early in
+# a boot. So: retry, and say so in the log if it never takes. Without this the pen menu
+# only appears once the app has been opened by hand.
+start_hover_service() {
+    n=0
+    OUT=""
+    while [ "$n" -lt 12 ]; do
+        OUT=$(am start-foreground-service --user 0 -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" 2>&1)
+        case "$OUT" in
+            *Error*|*Exception*|*"not allowed"*|*locked*) ;;
+            *)
+                log "info: hover service started"
+                return 0
+                ;;
+        esac
+        sleep 5
+        n=$((n + 1))
+    done
+    log "warning: could not start the hover service ($OUT) - open the app once"
+    return 1
 }
 
 install_app() {
@@ -62,8 +114,12 @@ install_app() {
     appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
     appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
     appops set "$APP_PKG" GET_USAGE_STATS allow 2>/dev/null
-    am start-foreground-service -n "$APP_PKG/dev.brick.opensung.overlay.HoverService" >> "$LOG" 2>&1
-    log "info: hover service requested"
+    if grant_root; then
+        log "info: root granted to $APP_PKG (no prompt)"
+    else
+        log "warning: could not write the Magisk policy for $APP_PKG - the app will ask once"
+    fi
+    start_hover_service
 }
 
 mkdir -p "$STATE"

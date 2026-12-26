@@ -148,23 +148,37 @@ can grant all three itself, so the app never asks. (An APK installed by hand
 instead of by the module has no such grant and will offer a button for the overlay
 one - everything else it can live without.)
 
+**Root is granted the same way, so there is no prompt.** The installer writes the
+superuser policy for the app's uid into Magisk's database (`magisk --sqlite`, policy 2 =
+allow, no expiry) after reading the uid from the package manager, and `service.sh` writes
+it again on every boot - so a reinstall of the app, which changes nothing but the policy
+row, cannot leave it asking. Without this the app's first `su` call raised a prompt, and
+because the hover service cannot draw without root, that prompt left the icon missing
+until somebody answered it. The app itself now also gives up on a root call after 20
+seconds instead of hanging on a prompt for ever.
+
+**The menu is up before you touch anything.** `service.sh` starts the hover foreground
+service as soon as the boot completes, retrying for a minute (the package manager and the
+lock screen are not always ready that early), and the app's own boot receiver starts it
+too - whichever gets there first wins and the other is a no-op. Opening the app is not
+part of getting the icon.
+
 **What appears:** a pen button at the middle of the **right** edge (side and vertical
 position are configurable in the app): a dark disc with a hairline ring and a white
 Material Symbols pen inside, because a black glyph on a translucent disc disappears on
-a dark page. It sits there while you work, hides itself **10 seconds after the last
-pen activity**, and comes straight back on the next hover - so it is a predictable
-target without sitting over your drawing.
+a dark page. It stays where it is - **it does not fade** - so it can be tapped with a
+finger as well as with the pen, at any time.
 
-Pen activity means any of: the pen in hover range, a tap on the icon, the menu being
-closed (by picking something, by tapping the icon again, or by a tap elsewhere). The
-icon is **not** removed when you press it: it stays on screen beside the menu and fades
-ten seconds after you stop, which is what makes it predictable with a pen. Tapping it
-again closes the menu - so the icon is a toggle.
+**Why it stays:** only the pen sends hover events, so an icon that hides when the pen
+leaves range can only be brought back by the pen. That makes it useless to a finger,
+which is the same complaint as "the button only works with the pen". If you want the old
+behaviour there is a switch for it - **Menu -> Hide when idle** - and then the icon
+fades ten seconds after the last pen activity and comes back on the next hover.
 
-**The menu is on the same ten-second timer.** Opening it with the pen and then putting
-the pen down does not dismiss it: the card stays where it is, so a finger (or the pen
-again) can still pick something within those ten seconds. A tap anywhere outside the
-card, on the icon, or a pick closes it at once, as before.
+**The menu is a popup, and it does fade.** Ten seconds after the last interaction, or as
+soon as you tap the icon again or pick something. A touch **outside** the card no longer
+closes it - that used to make the card vanish the instant a finger reached for it; the
+touch now just restarts the timer.
 
 A Material 3 card opens next to it with up to five shortcuts: any installed app, plus
 a **Screenshot** action that uses root `screencap` and publishes through MediaStore, so
@@ -490,6 +504,9 @@ in the config to whatever the pen and touchscreen actually are.
 
 | Symptom | Fix |
 | --- | --- |
+| a **superuser prompt** appears when the icon is used | the module installs the app and grants it root, so this only happens to a hand-installed copy or when Magisk's database was unreadable at install. Flash the module again - `customize.sh` writes the policy, and `service.sh` re-writes it on every boot |
+| the icon only appears **after opening the app** | the boot start failed; check `/data/adb/opensung/opensungd.log` for `could not start the hover service`, then `su -c 'am start-foreground-service -n dev.brick.opensung/dev.brick.opensung.overlay.HoverService'`. A reboot after flashing is required for the first start |
+| tapping the icon with a **finger** does nothing | the icon is there but the window refuses touches, which means the overlay app-op was granted to a *hand-installed* copy: reinstall from the module zip |
 | log says `no opensungd binary for ABI` | the module zip is incomplete / wrong ABI; reinstall |
 | log says `cannot set grab on …: Permission denied` | not running as root — check Magisk is active |
 | no `pen device:` line | the digitiser node is not present or is named unusually; run `opensungd -d` and set `pen_node` |
@@ -504,9 +521,9 @@ Logs: `/data/adb/opensung/opensungd.log` (rotated to `.log.old` past 512 KB).
 
 ### The pen icon does not appear
 
-The icon is drawn by the **Opensung** app, not by the daemon, and it hides itself
-ten seconds after the last pen activity (hover, a tap on it, or the menu closing).
-So work down this list:
+The icon is drawn by the **Opensung** app, not by the daemon, so first make sure the
+service is running (it is started at boot by `service.sh` and by the app's boot
+receiver; opening the app is never required). Then work down this list:
 
 1. **Is the app installed?** There is no icon without it. Check with
    `dumpsys package dev.brick.opensung | grep versionCode`. If it is missing, the
@@ -525,7 +542,7 @@ So work down this list:
    su -c 'am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung --ei near 1 --es reason manual'
    ```
 
-   The icon should appear for about six seconds. If it does, the app is healthy and
+   The icon should appear and stay. If it does, the app is healthy and
    the problem is the other side: the daemon is not running or is not seeing the
    pen (`tail -n 40 /data/adb/opensung/opensungd.log`, then the Action report).
 5. **Version skew:** the hover broadcast only exists in the 2.0.0 daemon. A 2.0.0

@@ -44,6 +44,7 @@ fun ManagerScreen(
     state: ManagerState,
     onTogglePalmRejection: (Boolean) -> Unit,
     onToggleIcon: (Boolean) -> Unit,
+    onToggleIdleHide: (Boolean) -> Unit,
     onEdge: (Boolean) -> Unit,
     onPosition: (Float) -> Unit,
     onSlotClick: (Int) -> Unit,
@@ -117,6 +118,7 @@ fun ManagerScreen(
                     onSlotClick = onSlotClick,
                     onClearSlot = onClearSlot,
                     onToggleIcon = onToggleIcon,
+                    onToggleIdleHide = onToggleIdleHide,
                     onEdge = onEdge,
                     onPosition = onPosition,
                 )

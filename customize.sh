@@ -21,6 +21,9 @@ OLD_STATE=/data/adb/palmguard
 STATE=/data/adb/opensung
 APK_NAME=opensung-manager.apk
 APP_PKG=dev.brick.opensung
+# root can always write here on a device; overridable so the installer can be run
+# against a fake module tree in a test
+LOCAL_TMP=${LOCAL_TMP:-/data/local/tmp}
 
 installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
 
@@ -35,7 +38,7 @@ installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
 install_app() {
     SRC="$MODPATH/app/$APK_NAME"
     [ -f "$SRC" ] || return 1
-    TMP=/data/local/tmp/$APK_NAME
+    TMP=$LOCAL_TMP/$APK_NAME
     cp -f "$SRC" "$TMP" 2>/dev/null || return 1
     chmod 644 "$TMP" 2>/dev/null
     pm install -r -g "$TMP" >/dev/null 2>&1
@@ -47,6 +50,35 @@ install_app() {
     fi
     rm -f "$TMP"
     installed
+}
+
+# --- root for the app ---------------------------------------------------------
+#
+# Magisk keeps its superuser policy in a sqlite database, and the app is part of this
+# module: the user granted it root by flashing the module, so asking again with a
+# prompt on first launch is noise. Writing the policy for the app's uid means the
+# app's `su` calls simply work - and a prompt that nobody answers can no longer hang
+# the hover service at boot.
+#
+# The uid is read from the package manager rather than assumed: it is assigned at
+# install time and differs on every device.
+MAGISK_DATA=${MAGISK_DATA:-/data/adb/magisk}
+
+app_uid() {
+    pm list packages -U 2>/dev/null \
+        | awk -v p="package:$APP_PKG" '$1 == p { for (i = 1; i <= NF; i++) if ($i ~ /^uid:/) { sub("uid:", "", $i); print $i; exit } }'
+}
+
+grant_root() {
+    [ -d "$MAGISK_DATA" ] || return 1
+    command -v magisk >/dev/null 2>&1 || return 1
+    APP_UID=$(app_uid)
+    if [ -z "$APP_UID" ]; then
+        APP_UID=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -1)
+    fi
+    [ -n "$APP_UID" ] || return 1
+    # policy 2 = allow, until 0 = no expiry, logging on so it shows in the Magisk log
+    magisk --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1
 }
 
 ui_print "- Opensung ${MODULE_VERSION}"
@@ -90,7 +122,12 @@ if [ -f "$MODPATH/app/$APK_NAME" ]; then
         appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
         appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
         appops set "$APP_PKG" GET_USAGE_STATS allow 2>/dev/null
-        ui_print "- Opensung installed, permissions granted by root (no prompts)"
+        if grant_root; then
+            ui_print "- Opensung installed, permissions and root granted by the module"
+        else
+            ui_print "- Opensung installed, permissions granted by root"
+            ui_print "  (root access will need one prompt - no Magisk database to write)"
+        fi
     else
         ui_print "! the app could not be installed from here"
         ui_print "  service.sh retries at boot, or use the module's Action button"
@@ -109,7 +146,7 @@ fi
 install_pen_idc() {
     IDC_DIR="$MODPATH/system/usr/idc"
     mkdir -p "$IDC_DIR" 2>/dev/null || return 1
-    NAMES=/data/local/tmp/opensung.idc.names
+    NAMES=$LOCAL_TMP/opensung.idc.names
     awk -F'"' '/^N: Name=/ {print $2}' /proc/bus/input/devices >"$NAMES" 2>/dev/null
     COUNT=0
     while IFS= read -r NAME; do
