@@ -49,30 +49,35 @@ $ZIG cc $CFLAGS -target arm-linux-musleabihf -static -fno-pie -no-pie -s \
 
 chmod 755 bin/arm64-v8a/opensungd bin/armeabi-v7a/opensungd
 
+echo "==> icons"
+# An icon can be perfectly valid XML and draw nothing at all: Material Symbols draws
+# at negative y (its box is "0 -960 960 960") and a <vector> has no viewBox origin, so
+# paths copied across without the translate land outside the canvas. That shipped once
+# - every glyph invisible, build green - so the geometry is checked here.
+python3 tools/check_icons.py manager/src/main/res/drawable || {
+    echo "::error::an icon draws outside its canvas"
+    exit 1
+}
+
 echo "==> pen cursor overlays"
-# The pen cursor is a resource overlay on the framework (tools/make_cursors.py
-# explains why nothing else can work). Sources are generated here and compiled with
-# the Android SDK's aapt2 when it is available; the APKs then travel inside the
-# *packaged* customize.sh as base64, because a module zip may only contain the
-# files the release job knows how to repack, and customize.sh is one of them.
-if command -v python3 >/dev/null 2>&1; then
-    python3 tools/make_cursors.py >/dev/null
-fi
-if ! sh ci/cursors.sh; then
-    if [ -n "${CI:-}" ]; then
-        echo "::error::the pen cursor overlays could not be built"
-        exit 1
-    fi
-    echo "    (cursor overlays skipped: no Android SDK here)"
-fi
-CURSOR_APKS=$(ls build/cursor-apks/*.apk 2>/dev/null | wc -l | tr -d ' ')
+# The pen cursor is a resource overlay on the framework, and an overlay only works if
+# its resource ids were compiled against the *framework's* resources - linking against
+# a plain android.jar produces ids that match nothing and the overlay does nothing at
+# all, silently. So the two overlays are vendored as built APKs from
+# Kruger0/SPenCursorOverlay (MIT, see vendor/spencursoroverlay/NOTICE.md) and this
+# build ships them unchanged. They travel inside the *packaged* customize.sh as
+# base64, because a module zip may only contain the files the release job knows how
+# to repack, and customize.sh is one of them.
+CURSOR_DIR=vendor/spencursoroverlay
+CURSOR_APKS=$(ls "$CURSOR_DIR"/*.apk 2>/dev/null | wc -l | tr -d ' ')
 
 # A build without the cursor overlays installs a manager whose only pen cursor is the
 # system one, which is exactly the failure this whole change is about - so in CI that
 # is an error, not a warning. It has happened before: the overlay directories were
 # renamed and the build loop kept matching the old glob, silently producing none.
-if [ -n "${CI:-}" ] && [ "$CURSOR_APKS" -eq 0 ]; then
-    echo "::error::the build produced no pen cursor overlays - check ci/cursors.sh"
+if [ "$CURSOR_APKS" -ne 2 ]; then
+    echo "::error::expected the two vendored cursor overlays, found $CURSOR_APKS" \
+        "in $CURSOR_DIR - the module would install a stock AOSP dot"
     exit 1
 fi
 
@@ -110,7 +115,7 @@ else
 fi
 
 if [ "$CURSOR_APKS" -gt 0 ]; then
-    python3 - "$STAGE/customize.sh" build/cursor-apks <<'PYEMBED'
+    python3 - "$STAGE/customize.sh" "$CURSOR_DIR" <<'PYEMBED'
 import base64
 import pathlib
 import sys
@@ -122,20 +127,29 @@ lines = [
     "# --- pen cursor overlays ----------------------------------------------------",
     "# Appended by build.sh, not present in the repo copy.",
     "#",
-    "# A resource overlay has to be a compiled APK and nothing on the device can",
-    "# compile one, so the build carries them here as base64 and this unpacks them",
-    "# into $MODPATH/cursor; customize.sh installs the chosen one as a static",
-    "# overlay in system/product/overlay, because only a preinstalled static",
-    "# overlay may replace framework resources.",
+    "# The overlays are vendored, prebuilt APKs (Kruger0/SPenCursorOverlay, MIT):",
+    "# they have to be linked against the framework's own resources or their ids",
+    "# match nothing, which is not something this build can do.",
+    "# They travel here as base64 because the release job repacks a fixed file list",
+    "# that only contains what this unpacker writes.",
     "unpack_cursors() {",
     '    DIR="$MODPATH/cursor"',
     '    mkdir -p "$DIR" || return 1',
     '    command -v base64 >/dev/null 2>&1 || return 1',
     '    cd "$DIR" || return 1',
 ]
+def target_name(apk):
+    """dark.apk / light.apk - what customize.sh asks for by variant."""
+    lower = apk.name.lower()
+    for variant in ("dark", "light"):
+        if variant in lower:
+            return variant + ".apk"
+    raise SystemExit("unexpected cursor overlay: " + apk.name)
+
+
 for apk in apks:
     blob = base64.b64encode(apk.read_bytes()).decode()
-    lines.append("    base64 -d > '%s' <<'CURSOR_APK_EOF'" % apk.name)
+    lines.append("    base64 -d > '%s' <<'CURSOR_APK_EOF'" % target_name(apk))
     lines += [blob[i:i + 76] for i in range(0, len(blob), 76)]
     lines.append("CURSOR_APK_EOF")
 lines += [
@@ -143,24 +157,24 @@ lines += [
     "    return 0",
     "}",
     "if unpack_cursors; then",
-    '    ui_print "- %d pen cursor shapes unpacked"' % len(apks),
+    '    ui_print "- %d pen cursor overlays unpacked (dark, light)"' % len(apks),
     "    install_cursor_active",
     "else",
-    '    ui_print "! no pen cursor shapes: the dot will be the stock AOSP one"',
+    '    ui_print "! no pen cursor overlays: the dot will be the stock AOSP one"',
     "fi",
 ]
 target.write_text(target.read_text() + "\n".join(lines) + "\n")
 print("    cursors: %d overlays embedded in customize.sh" % len(apks))
 PYEMBED
 else
-    echo "    cursors: none (no Android SDK here; CI embeds them)"
+    echo "    cursors: none ($CURSOR_DIR is empty)"
 fi
 
 # The release job repacks a fixed file list from the artifacts, and customize.sh is
 # on that list, so in CI the payload has to live in the tracked file itself or
 # releases would ship without the cursor themes. The runner's tree is disposable;
 # locally the tree stays clean.
-if [ -n "${CI:-}" ] && [ -f build/cursor-apks/../stage/customize.sh ]; then
+if [ -n "${CI:-}" ] && [ -f "$STAGE/customize.sh" ]; then
     cp -f "$STAGE/customize.sh" customize.sh
     echo "    customize.sh updated in the working tree (CI: releases repack from it)"
 fi
@@ -201,6 +215,14 @@ echo "    $(wc -c < "$ZIP") bytes: $(ls -l "$ZIP" | tr -s ' ' | cut -d' ' -f9)"
 # What ships is what the zip holds, not what the staging directory held, so the check
 # runs on the packed file: every embedded cursor overlay must decode back to a static
 # APK, and the installer must still write it to system/product/overlay.
+# The cursor colour is chosen by the installer with the volume keys and a theme
+# default; that logic is only exercised on a device unless it is exercised here.
+if ! sh tests/test_install.sh "$ZIP"; then
+    rm -f "$ZIP"
+    echo "::error::the installer chose the wrong pen cursor"
+    exit 1
+fi
+
 VERIFY_OUT=$(python3 tools/verify_zip.py "$ZIP" "$CURSOR_APKS" 2>&1) || {
     printf '%s\n' "$VERIFY_OUT"
     rm -f "$ZIP"

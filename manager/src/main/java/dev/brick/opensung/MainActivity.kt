@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,15 +16,12 @@ import androidx.lifecycle.lifecycleScope
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Cursor
-import dev.brick.opensung.core.CursorShape
-import dev.brick.opensung.core.CursorSize
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
-import dev.brick.opensung.core.ThemeMode
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
@@ -77,8 +73,6 @@ class MainActivity : ComponentActivity() {
                     onRequestOverlay = ::requestOverlay,
                     onStartService = { startHoverService() },
                     onOpenExceptions = { screen = Screen.Exceptions },
-                    onCursor = ::setCursor,
-                    onReboot = { reboot() },
                     onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
                     onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                     onShowTouches = ::setShowTouches,
@@ -160,9 +154,8 @@ class MainActivity : ComponentActivity() {
                     canDraw = HoverService.canDraw(this@MainActivity),
                     rootState = if (Root.available()) RootState.Granted else RootState.Denied,
                     serviceRunning = HoverService.isRunning,
-                    cursorChoice = cursor.choice,
-                    cursorThemes = cursor.count,
-                    cursorPending = cursor.pending,
+                    cursorVariant = cursor.variant,
+                    cursorInstalled = cursor.installed,
                     showTouches = cursor.showTouches,
                     penFiles = cursor.penFiles,
                     appVersion = BuildConfig.VERSION_NAME,
@@ -230,23 +223,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    // --- cursor and appearance ------------------------------------------------
-
-    private fun setCursor(shape: CursorShape, size: CursorSize) {
-        savePrefs(state.prefs.copy(cursorShape = shape, cursorSize = size))
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { Cursor.apply(shape, size) }
-            if (!ok) toast("That cursor overlay is not in this build")
-            refresh()
-        }
-    }
-
-    /** A static overlay is applied while the framework boots, so a change needs this. */
-    private fun reboot() {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { Cursor.reboot() }
-        }
-    }
+    // --- appearance ----------------------------------------------------------
 
     private fun setShowTouches(on: Boolean) {
         state = state.copy(showTouches = on)
@@ -270,9 +247,5 @@ class MainActivity : ComponentActivity() {
             return
         }
         HoverService.start(this)
-    }
-
-    private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 }

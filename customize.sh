@@ -8,8 +8,10 @@
 #      needs, so there is no first-run permission dance;
 #   3. declare the S Pen as a touchscreen, which is what makes the ROM draw a
 #      hover dot at all instead of the desktop mouse arrow;
-#   4. switch Show touches on, which the hover dot is gated on, and unpack the
-#      pen-cursor resource overlays build.sh embeds at the end of this file.
+#   4. switch Show touches on, which the hover dot is gated on, then ask which pen
+#      cursor to install (dark or light, defaulting to the device's theme) and put
+#      that one overlay in system/product/overlay. The overlays themselves are
+#      appended to this file by build.sh.
 #
 # This runs as root inside the Magisk installer, with $MODPATH pointing at the
 # module being installed.
@@ -152,32 +154,89 @@ fi
 
 # --- 4. the pen cursor overlay ------------------------------------------------
 #
-# The hover dot's shape is a framework resource, so it can only be replaced by a
-# resource overlay on the `android` package (build.sh embeds one APK per shape and
-# size at the end of this file). Two details decide whether it works at all:
+# The hover dot is a framework resource, so the only thing that can replace it is a
+# resource overlay on the `android` package. Both overlays (dark and light) are
+# prebuilt APKs vendored from Kruger0/SPenCursorOverlay (MIT); build.sh appends them
+# to this file at the end as base64, because they have to be linked against the
+# framework's own resources and nothing on the device can do that.
+#
+# Two details decide whether an overlay works at all:
 #
 #   * it must be STATIC. An overlay in a read-only partition that targets `android`
 #     is immutable, so a non-static one can never be enabled at runtime.
 #   * it must live in /system/product/overlay, not /system/overlay.
 #
-# Only one is installed; the rest stay in $MODPATH/cursor so the app can swap them
-# and ask for a reboot.
+# The colour is chosen here, at install, with the volume keys - there is nothing
+# about it in the app. A static overlay cannot be swapped while the system is
+# running, so a settings screen could only offer a reboot and pretend; a reinstall is
+# the honest way to change it.
+
+# 1 or 2 in ui_night_mode means light or dark; some ROMs only answer `cmd uimode night`
+system_is_dark() {
+    MODE=$(settings get secure ui_night_mode 2>/dev/null)
+    case "$MODE" in
+        2) return 0 ;;
+        1) return 1 ;;
+    esac
+    case "$(cmd uimode night 2>/dev/null)" in
+        *yes*) return 0 ;;
+        *no*) return 1 ;;
+    esac
+    return 0
+}
+
+# Vol+ = light, Vol- = dark, for 30 seconds. The keys are read with getevent, which
+# only reports them to root - the installer is root, the screen is still up.
+choose_cursor_variant() {
+    if system_is_dark; then
+        DEFAULT=dark
+        THEME="dark"
+    else
+        DEFAULT=light
+        THEME="light"
+    fi
+    ui_print " "
+    ui_print "  --- Pen cursor ---"
+    ui_print "  Vol+  light cursor (dark ink, for a white page)"
+    ui_print "  Vol-  dark cursor (bright dot, for a dark page)"
+    ui_print " "
+    ui_print "  Your tablet's theme is $THEME, which is the default."
+    ui_print "  Waiting 30s for a key press..."
+    ui_print " "
+    timeout 30s sh -c '
+        while true; do
+            SEL=$(/system/bin/getevent -lqc 1 2>/dev/null)
+            case "$SEL" in
+                *KEY_VOLUMEUP*) exit 10 ;;
+                *KEY_VOLUMEDOWN*) exit 11 ;;
+            esac
+        done
+    '
+    case "$?" in
+        10) CURSOR_VARIANT=light ; ui_print "- pen cursor: light (chosen)" ;;
+        11) CURSOR_VARIANT=dark ; ui_print "- pen cursor: dark (chosen)" ;;
+        *)  CURSOR_VARIANT=$DEFAULT
+            ui_print "- pen cursor: $DEFAULT (no key pressed, following your theme)" ;;
+    esac
+}
+
 install_cursor_active() {
     STORE="$MODPATH/cursor"
     ACTIVE="$MODPATH/system/product/overlay/OpensungCursor.apk"
     mkdir -p "${ACTIVE%/*}" 2>/dev/null || return 1
-    CHOICE=dot-m
-    [ -f "$STORE/choice" ] && CHOICE=$(cat "$STORE/choice" 2>/dev/null)
-    SRC="$STORE/OpensungCursor-$CHOICE.apk"
-    [ -f "$SRC" ] || SRC="$STORE/OpensungCursor-dot-m.apk"
-    [ -f "$SRC" ] || SRC=$(ls "$STORE"/OpensungCursor-*.apk 2>/dev/null | head -1)
+    choose_cursor_variant
+    SRC="$STORE/$CURSOR_VARIANT.apk"
     if [ ! -f "$SRC" ]; then
-        ui_print "! no cursor theme to install: the dot will be the stock AOSP one"
+        ui_print "! no $CURSOR_VARIANT cursor in this build: the dot will be the stock one"
         return 1
     fi
     cp -f "$SRC" "$ACTIVE" || return 1
     set_perm 0 0 0644 "$ACTIVE"
-    ui_print "- pen cursor: $(basename "$SRC" .apk)"
+    # for the Action button and the log: which overlay is on, and the other one is
+    # kept next to the module so a reinstall can be undone by hand if wanted
+    echo "$CURSOR_VARIANT" > "$STORE/active" 2>/dev/null
+    ui_print "- pen cursor installed: system/product/overlay/OpensungCursor.apk ($CURSOR_VARIANT)"
+    ui_print "  reinstall the module to change it - a static overlay cannot be reloaded"
 }
 
 # --- 5. sanity check on the daemon binary -------------------------------------

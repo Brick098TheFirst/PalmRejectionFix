@@ -74,24 +74,23 @@ chmod 700 "$STATE" 2>/dev/null
 # made behind the user's back.
 settings put system show_touches 1 2>/dev/null
 
-# The chosen cursor theme lives in $MODDIR/cursor; the active one is a static
-# overlay in /system/product/overlay that is applied while the framework boots.
-# Put it back if it is missing (a module update replaces the directory).
+# The cursor overlay is a static one in /system/product/overlay, chosen at install and
+# applied while the framework boots. Nothing swaps it here: a static overlay cannot be
+# reloaded without a reboot, which is why the colour is picked at install and not in
+# the app.
 CURSOR_STORE=$MODDIR/cursor
 CURSOR_ACTIVE=$MODDIR/system/product/overlay/OpensungCursor.apk
 if [ ! -f "$CURSOR_ACTIVE" ]; then
-    CHOICE=$(cat "$CURSOR_STORE/choice" 2>/dev/null || echo dot-m)
+    VARIANT=$(cat "$CURSOR_STORE/active" 2>/dev/null || echo dark)
     mkdir -p "${CURSOR_ACTIVE%/*}" 2>/dev/null
-    if cp -f "$CURSOR_STORE/OpensungCursor-$CHOICE.apk" "$CURSOR_ACTIVE" 2>/dev/null; then
+    if cp -f "$CURSOR_STORE/$VARIANT.apk" "$CURSOR_ACTIVE" 2>/dev/null; then
         chmod 644 "$CURSOR_ACTIVE"
-        log "info: cursor overlay restored ($CHOICE)"
+        log "info: cursor overlay restored ($VARIANT)"
     else
         log "warning: no cursor overlay in this build - the dot will be the stock AOSP one"
     fi
 fi
-# the overlay has been applied at this boot, so the app no longer needs to ask for one
-rm -f "$CURSOR_STORE/pending" 2>/dev/null
-log "info: cursor themes: $(ls "$CURSOR_STORE"/OpensungCursor-*.apk 2>/dev/null | wc -l), active: $(basename "$(ls "$CURSOR_ACTIVE" 2>/dev/null)" 2>/dev/null || echo none)"
+log "info: cursor overlay: $(basename "$CURSOR_ACTIVE" 2>/dev/null || echo none) ($(cat "$CURSOR_STORE/active" 2>/dev/null || echo unknown))"
 
 [ -f "$CONF" ] || cp -f "$MODDIR/config/default.conf" "$CONF"
 
