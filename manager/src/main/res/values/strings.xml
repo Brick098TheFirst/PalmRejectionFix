@@ -5,4 +5,7 @@
     <string name="channel_desc">Keeps the pen icon ready</string>
     <string name="tile_name">Palm rejection</string>
     <string name="notification_text">Pen menu ready</string>
+    <string name="a11y_label">Opensung screenshot</string>
+    <string name="a11y_summary">Takes screenshots for the pen menu</string>
+    <string name="a11y_description">Lets the Opensung pen menu and the S Pen button take a normal Android screenshot. It never reads screen content, and the module enables it silently.</string>
 </resources>

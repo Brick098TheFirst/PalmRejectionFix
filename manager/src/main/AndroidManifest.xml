@@ -47,6 +47,24 @@
                 android:value="pen-hover-menu" />
         </service>
 
+        <!--
+          SystemUI's own screenshot, for the menu's Screenshot action and the pen button.
+          Android 14+ only lets an accessibility service request it, and the module enables
+          this one with root, so no settings dialog ever appears. It watches nothing.
+        -->
+        <service
+            android:name=".core.ScreenshotA11yService"
+            android:exported="true"
+            android:label="@string/a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/screenshot_service" />
+        </service>
+
         <!-- opensungd sends this from root whenever the pen enters or leaves range -->
         <receiver
             android:name=".HoverReceiver"

@@ -14,11 +14,6 @@ APK=$MODDIR/app/opensung-manager.apk
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
 
-# The package manager is not always up when late_start runs, and a `pm install`
-# that races the boot fails with "Could not access the Package Manager" - the
-# app then simply never appears, with nothing in the UI to say why. So the
-# install runs in the background: wait for boot_completed, retry, and record the
-# outcome either way.
 # --- root for the app ---------------------------------------------------------
 #
 # Magisk keeps its superuser policy in a sqlite database, and the app is part of this
@@ -48,6 +43,27 @@ grant_root() {
     magisk --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1
 }
 
+# See customize.sh: the screenshot action is SystemUI's own screenshot, which only an
+# accessibility service may request, and the module enables ours through root. Done again
+# at boot because a reboot re-reads the setting and a wiped one would silently fall back
+# to a root capture.
+enable_screenshot_service() {
+    SVC=dev.brick.opensung/dev.brick.opensung.core.ScreenshotA11yService
+    CUR=$(settings get secure enabled_accessibility_services 2>/dev/null)
+    [ "$CUR" = "null" ] && CUR=
+    case ":$CUR:" in
+        *":$SVC:"*) ;;
+        *)
+            if [ -z "$CUR" ]; then
+                settings put secure enabled_accessibility_services "$SVC" 2>/dev/null
+            else
+                settings put secure enabled_accessibility_services "$CUR:$SVC" 2>/dev/null
+            fi
+            ;;
+    esac
+    settings put secure accessibility_enabled 1 2>/dev/null
+}
+
 app_version() {
     dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1
 }
@@ -75,6 +91,11 @@ start_hover_service() {
     return 1
 }
 
+# The package manager is not always up when late_start runs, and a `pm install`
+# that races the boot fails with "Could not access the Package Manager" - the
+# app then simply never appears, with nothing in the UI to say why. So the
+# install runs in the background: wait for boot_completed, retry, and record the
+# outcome either way.
 install_app() {
     if [ ! -f "$APK" ]; then
         log "warning: this module build has no app/opensung-manager.apk (palm rejection only)"
@@ -86,20 +107,24 @@ install_app() {
         n=$((n + 1))
     done
     V=$(app_version)
-    if [ -z "$V" ]; then
-        log "info: installing opensung manager"
+    WANT=$(sed -n 's/^versionCode=//p' "$MODDIR/module.prop" 2>/dev/null | head -1)
+    # the module carries the version it was built with: an install that leaves an older
+    # one behind is a failed update, not a success
+    if [ -z "$V" ] || { [ -n "$WANT" ] && [ "$V" != "$WANT" ]; }; then
+        log "info: installing opensung manager (want versionCode ${WANT:-?}, have ${V:-none})"
         attempt=1
         while [ "$attempt" -le 3 ]; do
+            # a running app cannot be replaced when the new build is signed with another
+            # key, which every CI build is without a keystore secret
+            am force-stop "$APP_PKG" >> "$LOG" 2>&1
             pm install -r -g "$APK" >> "$LOG" 2>&1
             V=$(app_version)
-            [ -n "$V" ] && break
-            # a build signed with a different key cannot update in place; the app
-            # keeps nothing of value in its own storage (settings live in /data/adb)
-            log "warning: install attempt $attempt failed, reinstalling from scratch"
+            [ -n "$V" ] && { [ -z "$WANT" ] || [ "$V" = "$WANT" ]; } && break
+            log "warning: install attempt $attempt left versionCode ${V:-none}, reinstalling from scratch"
             pm uninstall "$APP_PKG" >> "$LOG" 2>&1
             pm install -r -g "$APK" >> "$LOG" 2>&1
             V=$(app_version)
-            [ -n "$V" ] && break
+            [ -n "$V" ] && { [ -z "$WANT" ] || [ "$V" = "$WANT" ]; } && break
             sleep 5
             attempt=$((attempt + 1))
         done
@@ -114,6 +139,7 @@ install_app() {
     appops set "$APP_PKG" SYSTEM_ALERT_WINDOW allow 2>/dev/null
     appops set "$APP_PKG" START_FOREGROUND allow 2>/dev/null
     appops set "$APP_PKG" GET_USAGE_STATS allow 2>/dev/null
+    enable_screenshot_service
     if grant_root; then
         log "info: root granted to $APP_PKG (no prompt)"
     else

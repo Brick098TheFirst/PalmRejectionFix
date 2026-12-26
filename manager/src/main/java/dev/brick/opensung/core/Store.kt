@@ -41,6 +41,29 @@ enum class ThemeMode(val key: String, val title: String) {
     }
 }
 
+/** How the hover menu is arranged: a card beside the icon, or a ring around it. */
+enum class MenuLayout(val key: String, val title: String) {
+    LIST("list", "List"),
+    RADIAL("radial", "Ring"),
+    ;
+
+    companion object {
+        fun from(key: String?): MenuLayout = entries.firstOrNull { it.key == key } ?: LIST
+    }
+}
+
+/** What the menu and the icon do when they appear. */
+enum class MenuAnimation(val key: String, val title: String) {
+    SCALE("scale", "Scale"),
+    FADE("fade", "Fade"),
+    SLIDE("slide", "Slide"),
+    ;
+
+    companion object {
+        fun from(key: String?): MenuAnimation = entries.firstOrNull { it.key == key } ?: SCALE
+    }
+}
+
 /**
  * Everything the app owns: the icon, the five menu slots, the four pen-button
  * gestures, the per-app exceptions and the app's own theme. The pen cursor is not
@@ -58,9 +81,18 @@ data class Prefs(
      * way to reach the menu at all.
      */
     val iconIdleHide: Boolean = false,
-    /** the icon sits on the right edge unless the user moves it */
-    val leftEdge: Boolean = false,
-    val verticalFraction: Float = 0.5f,
+    /**
+     * Where the icon sits, as a fraction of the usable screen: 0 is the left/top edge,
+     * 1 the right/bottom one. Free position, not an edge - the icon is dragged wherever
+     * the user wants it and lands there.
+     */
+    val xFraction: Float = 1f,
+    val yFraction: Float = 0.5f,
+    /** card beside the icon, or a ring of icons around it */
+    val menuLayout: MenuLayout = MenuLayout.LIST,
+    /** list only: draw the label next to the icon, or the icon alone */
+    val menuText: Boolean = true,
+    val menuAnimation: MenuAnimation = MenuAnimation.SCALE,
     val slots: List<Slot> = defaultSlots(),
     val penActions: Map<String, Slot> = emptyMap(),
     val exemptPalm: List<String> = emptyList(),
@@ -123,8 +155,11 @@ object Store {
         return JSONObject()
             .put("iconEnabled", prefs.iconEnabled)
             .put("iconIdleHide", prefs.iconIdleHide)
-            .put("leftEdge", prefs.leftEdge)
-            .put("verticalFraction", prefs.verticalFraction.toDouble())
+            .put("xFraction", prefs.xFraction.toDouble())
+            .put("yFraction", prefs.yFraction.toDouble())
+            .put("menuLayout", prefs.menuLayout.key)
+            .put("menuText", prefs.menuText)
+            .put("menuAnimation", prefs.menuAnimation.key)
             .put("slots", slotsJson(prefs.slots.take(Prefs.SLOT_COUNT)))
             .put("penActions", actions)
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
@@ -164,11 +199,30 @@ object Store {
             obj.keys().forEach { key -> parseSlot(obj.optJSONObject(key))?.let { actions[key] = it } }
         }
 
+        // 2.4 and earlier stored an edge plus a vertical fraction; 2.5 stores two
+        // fractions. Reading the old keys keeps an existing icon where it was.
+        val hasFreePosition = json.has("xFraction") || json.has("yFraction")
+        val xFraction = if (hasFreePosition) {
+            json.optDouble("xFraction", 1.0).toFloat()
+        } else if (json.optBoolean("leftEdge", false)) {
+            0f
+        } else {
+            1f
+        }
+        val yFraction = if (hasFreePosition) {
+            json.optDouble("yFraction", 0.5).toFloat()
+        } else {
+            json.optDouble("verticalFraction", 0.5).toFloat()
+        }
+
         Prefs(
             iconEnabled = json.optBoolean("iconEnabled", true),
             iconIdleHide = json.optBoolean("iconIdleHide", false),
-            leftEdge = json.optBoolean("leftEdge", false),
-            verticalFraction = json.optDouble("verticalFraction", 0.5).toFloat(),
+            xFraction = xFraction.coerceIn(0f, 1f),
+            yFraction = yFraction.coerceIn(0f, 1f),
+            menuLayout = MenuLayout.from(json.optString("menuLayout")),
+            menuText = json.optBoolean("menuText", true),
+            menuAnimation = MenuAnimation.from(json.optString("menuAnimation")),
             slots = slots.take(Prefs.SLOT_COUNT),
             penActions = actions,
             exemptPalm = parseList(json, "exemptPalm"),
