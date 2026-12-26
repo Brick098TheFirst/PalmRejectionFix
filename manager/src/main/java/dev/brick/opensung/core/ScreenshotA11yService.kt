@@ -44,7 +44,7 @@ class ScreenshotA11yService : AccessibilityService() {
 
         /** The component the enabled-services setting has to contain. */
         const val COMPONENT =
-            "dev.brick.opensung/dev.brick.opensung.core.ScreenshotA11yService"
+            "com.smileyface.opensung/dev.brick.opensung.core.ScreenshotA11yService"
 
         @Volatile
         private var instance: ScreenshotA11yService? = null

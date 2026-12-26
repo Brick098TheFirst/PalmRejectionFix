@@ -20,7 +20,9 @@ OLD_MODULE=/data/adb/modules/palmrejectionfix
 OLD_STATE=/data/adb/palmguard
 STATE=/data/adb/opensung
 APK_NAME=opensung-manager.apk
-APP_PKG=dev.brick.opensung
+APP_PKG=com.smileyface.opensung
+# what the app used to be called, before 2.7.0
+OLD_PKG=dev.brick.opensung
 # root can always write here on a device; overridable so the installer can be run
 # against a fake module tree in a test
 LOCAL_TMP=${LOCAL_TMP:-/data/local/tmp}
@@ -31,7 +33,7 @@ installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
 # editor), which only an accessibility service may do. The module enables ours through
 # root, appending to whatever the user already has, so no settings dialog ever appears.
 enable_screenshot_service() {
-    SVC=dev.brick.opensung/dev.brick.opensung.core.ScreenshotA11yService
+    SVC=com.smileyface.opensung/dev.brick.opensung.core.ScreenshotA11yService
     CUR=$(settings get secure enabled_accessibility_services 2>/dev/null)
     [ "$CUR" = "null" ] && CUR=
     case ":$CUR:" in
@@ -45,6 +47,15 @@ enable_screenshot_service() {
             ;;
     esac
     settings put secure accessibility_enabled 1 2>/dev/null
+}
+
+# 2.6 and earlier pointed the daemon at the old app id. The rest of config.conf is the
+# user's and stays exactly as it is; only this one value is rewritten.
+migrate_app_package() {
+    [ -f "$STATE/config.conf" ] || return 0
+    sed -i 's/^\([[:space:]]*app_package[[:space:]]*=[[:space:]]*\)dev\.brick\.opensung[[:space:]]*$/\1com.smileyface.opensung/' \
+        "$STATE/config.conf" 2>/dev/null
+    return 0
 }
 
 app_version() {
@@ -74,6 +85,7 @@ install_app() {
     cp -f "$SRC" "$TMP" 2>/dev/null || return 1
     chmod 644 "$TMP" 2>/dev/null
 
+    migrate_app_package
     WANT=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -1)
     am force-stop "$APP_PKG" >/dev/null 2>&1
     pm install -r -g "$TMP" >/dev/null 2>&1
@@ -94,6 +106,15 @@ install_app() {
         ui_print "  (install it from app/opensung-manager.apk, or press Action in Magisk)"
     fi
     enable_screenshot_service
+
+    # The app changed its package id in 2.7.0. Leaving the old one behind means two
+    # icons, two hover services and a dead one still holding the overlay grant, so it
+    # goes - its settings were never in its own storage.
+    if pm list packages 2>/dev/null | grep -qx "package:$OLD_PKG"; then
+        am force-stop "$OLD_PKG" >/dev/null 2>&1
+        pm uninstall "$OLD_PKG" >/dev/null 2>&1
+        ui_print "- removed the old $OLD_PKG (renamed to $APP_PKG)"
+    fi
     return 0
 }
 

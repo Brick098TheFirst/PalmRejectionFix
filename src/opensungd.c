@@ -55,7 +55,7 @@
 
 #define DEFAULT_STATE_DIR "/data/adb/opensung"
 /* the companion app that draws the hover menu; "" or "off" disables the link */
-#define DEFAULT_APP_PACKAGE "dev.brick.opensung"
+#define DEFAULT_APP_PACKAGE "com.smileyface.opensung"
 #define LOG_MAX_BYTES (512 * 1024)
 
 /* defined further down */
@@ -1214,6 +1214,7 @@ struct daemon {
     int near_state;
     int app_near;            /* hover state the app was last told about */
     int64_t last_app_ping;
+    int64_t last_finger_ping;
     int64_t near_transition;
     char near_reason[28];
     unsigned long fingers_seen;
@@ -1289,6 +1290,67 @@ static void app_ping(const struct config *cfg, int near, int heartbeat, const ch
         _exit(127);
     }
     /* reaped by the SIGCHLD handler, which is set to ignore */
+}
+
+/*
+ * Finger contact: "a hand touched the screen".
+ *
+ * The menu is a pen control, so a finger anywhere on the glass dismisses it - and the
+ * daemon is the only thing that sees touches outside the app's own windows, because it
+ * reads the touch nodes on every poll whether or not the block is engaged. One broadcast
+ * per contact, no more often than FINGER_PING_GAP_MS: `am broadcast` spawns a process,
+ * and the app only needs to know that a hand arrived, not where it went.
+ */
+#define FINGER_ACTION ".FINGER"
+#define FINGER_PING_GAP_MS 250
+
+/* Pure scheduling decision, so the cadence is testable without a device. */
+static int finger_ping_due(int64_t last_ms, int64_t now, int gap_ms)
+{
+    if (last_ms <= 0)
+        return 1;
+    if (gap_ms <= 0)
+        return 1;
+    return now - last_ms >= gap_ms;
+}
+
+static void app_finger_ping(const struct config *cfg)
+{
+    char action[96];
+    char user[8];
+    pid_t pid;
+
+    if (!cfg->app_package[0] || g.dry_run)
+        return;
+
+    snprintf(action, sizeof action, "%s%s", cfg->app_package, FINGER_ACTION);
+    snprintf(user, sizeof user, "%d", 0);
+
+    pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        execl("/system/bin/am", "am", "broadcast", "-a", action, "-p", cfg->app_package, "-f",
+              "0x20", "--user", user, (char *)NULL);
+        _exit(127);
+    }
+}
+
+static void app_finger_ping_step(int64_t now)
+{
+    if (!g.cfg.app_package[0] || g.dry_run)
+        return;
+    if (!finger_ping_due(g.last_finger_ping, now, FINGER_PING_GAP_MS))
+        return;
+    g.last_finger_ping = now;
+    app_finger_ping(&g.cfg);
 }
 
 /* Runs the scheduling decision and sends when it is due. */
@@ -2374,6 +2436,7 @@ static void drain_touch_events(void)
             ssize_t n;
             int count, j;
             int filtered = 0;
+            int finger_down = 0;
 
             n = read(dev->fd, buf, sizeof buf);
             if (n <= 0) {
@@ -2400,8 +2463,10 @@ static void drain_touch_events(void)
             for (j = 0; j < count; j++) {
                 if (ev_is_pen_signal(&evs[j]))
                     note_combined(dev, "pen events on a touch node");
-                if (ev_is_finger_contact(&evs[j]))
+                if (ev_is_finger_contact(&evs[j])) {
                     g.fingers_seen++;
+                    finger_down = 1;
+                }
                 if (g.trace_events) {
                     if (evs[j].type == EV_KEY && evs[j].code == BTN_TOUCH)
                         log_msg(LOG_TRACE, "trace %s: finger %s%s", dev->name,
@@ -2412,6 +2477,9 @@ static void drain_touch_events(void)
                                 dev->grabbed ? " (suppressed)" : "");
                 }
             }
+            /* a hand arrived anywhere on the glass: the app dismisses its menu */
+            if (finger_down)
+                app_finger_ping_step(now_ms());
         }
     }
 }
@@ -3208,12 +3276,16 @@ int main(int argc, char **argv)
             pfds[nfds].revents = 0;
             nfds++;
         }
-        /* touch nodes are always polled: while blocked they are ours to read and
-         * the swallowed events can be counted, and while not blocked the same
-         * reads reveal finger activity and nodes that also report the pen */
+        /* Touch nodes are always open and always polled: while blocked they are ours
+         * to read and the swallowed events can be counted, and while not blocked the
+         * same reads are how a finger *anywhere* is noticed - which is what lets the
+         * app dismiss its pen-only menu. Reading a node that is not grabbed steals
+         * nothing: evdev delivers every event to every open reader. */
         {
             for (i = 0; i < g.ntouch; i++) {
-                if (g.touch[i].fd < 0 || !g.touch[i].grabbed)
+                if (g.touch[i].fd < 0 && g.touch[i].path[0])
+                    dev_open_fd(&g.touch[i]);
+                if (g.touch[i].fd < 0)
                     continue;
                 pfds[nfds].fd = g.touch[i].fd;
                 pfds[nfds].events = POLLIN;

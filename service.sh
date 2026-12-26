@@ -9,7 +9,7 @@ MODDIR=${0%/*}
 STATE=/data/adb/opensung
 CONF=$STATE/config.conf
 LOG=$STATE/opensungd.log
-APP_PKG=dev.brick.opensung
+APP_PKG=com.smileyface.opensung
 APK=$MODDIR/app/opensung-manager.apk
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
@@ -48,7 +48,7 @@ grant_root() {
 # at boot because a reboot re-reads the setting and a wiped one would silently fall back
 # to a root capture.
 enable_screenshot_service() {
-    SVC=dev.brick.opensung/dev.brick.opensung.core.ScreenshotA11yService
+    SVC=com.smileyface.opensung/dev.brick.opensung.core.ScreenshotA11yService
     CUR=$(settings get secure enabled_accessibility_services 2>/dev/null)
     [ "$CUR" = "null" ] && CUR=
     case ":$CUR:" in
@@ -62,6 +62,15 @@ enable_screenshot_service() {
             ;;
     esac
     settings put secure accessibility_enabled 1 2>/dev/null
+}
+
+# 2.6 and earlier pointed the daemon at the old app id. The rest of config.conf is the
+# user's and stays exactly as it is; only this one value is rewritten.
+migrate_app_package() {
+    [ -f "$STATE/config.conf" ] || return 0
+    sed -i 's/^\([[:space:]]*app_package[[:space:]]*=[[:space:]]*\)dev\.brick\.opensung[[:space:]]*$/\1com.smileyface.opensung/' \
+        "$STATE/config.conf" 2>/dev/null
+    return 0
 }
 
 app_version() {
@@ -150,6 +159,7 @@ install_app() {
 
 mkdir -p "$STATE"
 chmod 700 "$STATE" 2>/dev/null
+migrate_app_package
 
 # The hover dot only exists while Show touches is on, and the cursor overlay hides
 # the finger dot that comes with it, so this is part of the feature, not a change

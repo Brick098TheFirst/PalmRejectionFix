@@ -12,4 +12,5 @@ fi
 rm -rf "$STATE"
 
 # the companion app is only useful with the daemon behind it
+pm uninstall com.smileyface.opensung >/dev/null 2>&1
 pm uninstall dev.brick.opensung >/dev/null 2>&1

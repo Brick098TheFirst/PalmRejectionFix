@@ -74,9 +74,31 @@ class HoverOverlay(private val context: Context) {
     /** The ring: one window per entry, in slot order. */
     private val ring = ArrayList<Pair<View, WindowManager.LayoutParams>>()
 
-    /** How far the icon was nudged so a ring fits on screen. Reset when it closes. */
-    private var ringShiftX = 0f
-    private var ringShiftY = 0f
+    /**
+     * How far the icon *window* was nudged so a ring fits. The nudge moves the window, not
+     * the view inside it: a 48dp window clips anything drawn outside its bounds, which is
+     * why translating the icon never worked - the ring moved and the icon did not.
+     */
+    private var ringShiftX = 0
+    private var ringShiftY = 0
+
+    /** The icon's own position without that nudge: what a drag edits and a drop saves. */
+    private var iconHomeX = 0
+    private var iconHomeY = 0
+
+    /** The ring as it is drawn now, so a drag can re-lay it out. */
+    private var ringRadius = 0
+    private var ringCentreX = 0
+    private var ringCentreY = 0
+
+    /** The card's shape, so it can be re-placed while the icon is dragged. */
+    private var menuColumns = 1
+    private var menuRows = 0
+
+    private var lastFollow = 0L
+
+    /** The glide that carries the icon window to its nudged place. */
+    private var shiftAnimator: android.animation.ValueAnimator? = null
 
     var onAction: ((Slot) -> Unit)? = null
     var onMenuClosed: (() -> Unit)? = null
@@ -178,8 +200,24 @@ class HoverOverlay(private val context: Context) {
         val minY = bounds.top + margin
         val maxY = (bounds.bottom - size - margin).coerceAtLeast(minY)
 
-        params.x = minX + ((maxX - minX) * prefs.xFraction.coerceIn(0f, 1f)).roundToInt()
-        params.y = minY + ((maxY - minY) * prefs.yFraction.coerceIn(0f, 1f)).roundToInt()
+        iconHomeX = minX + ((maxX - minX) * prefs.xFraction.coerceIn(0f, 1f)).roundToInt()
+        iconHomeY = minY + ((maxY - minY) * prefs.yFraction.coerceIn(0f, 1f)).roundToInt()
+        ringShiftX = 0
+        ringShiftY = 0
+        params.x = iconHomeX
+        params.y = iconHomeY
+    }
+
+    /** Put the icon window where its own position plus the ring's nudge says. */
+    private fun syncIconWindow() {
+        val view = iconView ?: return
+        val params = iconParams ?: return
+        val x = iconHomeX + ringShiftX
+        val y = iconHomeY + ringShiftY
+        if (params.x == x && params.y == y) return
+        params.x = x
+        params.y = y
+        safely { windowManager.updateViewLayout(view, params) }
     }
 
     /** The icon's centre in screen coordinates, whether or not it is on screen. */
@@ -242,7 +280,17 @@ class HoverOverlay(private val context: Context) {
                         .coerceIn(0, (bounds.width - size).coerceAtLeast(0))
                     params.y = (originY + dy).roundToInt()
                         .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+                    // the drag edits the icon's own position: the ring's nudge is folded
+                    // away so what you see is what you are dragging
+                    shiftAnimator?.cancel()
+                    shiftAnimator = null
+                    iconHomeX = params.x
+                    iconHomeY = params.y
+                    ringShiftX = 0
+                    ringShiftY = 0
                     safely { windowManager.updateViewLayout(touched, params) }
+                    // ... and an open menu moves with it, or it is left behind mid-air
+                    if (menuVisible) followIcon(System.currentTimeMillis())
                     true
                 }
 
@@ -254,6 +302,12 @@ class HoverOverlay(private val context: Context) {
                     if (!iconDragging) return@setOnTouchListener false
                     iconDragging = false
                     commitIconPosition(params)
+                    // the last move may have been dropped by the throttle: put the menu on
+                    // the icon exactly once more, now the icon has stopped
+                    if (menuVisible) {
+                        lastFollow = 0
+                        followIcon(System.currentTimeMillis())
+                    }
                     onIconTapped?.invoke()
                     true
                 }
@@ -297,12 +351,13 @@ class HoverOverlay(private val context: Context) {
     fun hideMenu() {
         ring.forEach { (view, _) -> safely { windowManager.removeViewImmediate(view) } }
         ring.clear()
-        if (ringShiftX != 0f || ringShiftY != 0f) {
-            // the ring pushed the icon aside to fit; it goes back where it belongs
-            iconView?.animate()?.translationX(0f)?.translationY(0f)
-                ?.setDuration(160)?.start()
-            ringShiftX = 0f
-            ringShiftY = 0f
+        if (ringShiftX != 0 || ringShiftY != 0) {
+            // the ring pushed the icon window aside to fit; it goes back where it belongs
+            shiftAnimator?.cancel()
+            shiftAnimator = null
+            ringShiftX = 0
+            ringShiftY = 0
+            syncIconWindow()
         }
         val view = menuView ?: return
         safely { windowManager.removeViewImmediate(view) }
@@ -327,6 +382,8 @@ class HoverOverlay(private val context: Context) {
      * @param columns 1 for a list, 2 for a grid, 0 for a single strip of icons.
      */
     private fun showCard(items: List<Slot>, columns: Int) {
+        menuColumns = columns
+        menuRows = items.size
         val card = buildCard(items, columns)
         val width = when (columns) {
             0 -> WindowManager.LayoutParams.WRAP_CONTENT
@@ -570,42 +627,19 @@ class HoverOverlay(private val context: Context) {
      *
      * Two things make a ring near an edge usable. The radius grows with the entry count,
      * so eight entries are not squeezed together; and when the ring would leave the
-     * screen, the *icon* moves towards the middle to make room and slides back when the
-     * ring closes - rather than the ring being squashed against the edge.
+     * screen, the **icon window** moves towards the middle to make room and moves back
+     * when the ring closes - the ring is never squashed against the edge.
      */
     private fun showRing(items: List<Slot>) {
-        val bounds = screenBounds()
         val size = dp(RING_ITEM_DP)
-        val (baseX, baseY) = iconCentre()
         val need = (items.size * (size + dp(6f))) / (2 * Math.PI)
-        val radius = need.toInt().coerceAtLeast(dp(RING_RADIUS_DP))
-        val half = radius + size / 2
-        val margin = dp(EDGE_MARGIN_DP)
+        ringRadius = need.toInt().coerceAtLeast(dp(RING_RADIUS_DP))
 
-        val minX = margin + half
-        val maxX = bounds.width - margin - half
-        val minY = bounds.top + margin + half
-        val maxY = bounds.bottom - margin - half
-        val centreX = clamp(baseX, minX, maxX)
-        val centreY = clamp(baseY, minY, maxY)
+        // place the ring before adding anything, so no bubble is ever drawn in a corner
+        // for a frame while the geometry is worked out
+        computeRingCentre(allowShift = true, smooth = true)
 
-        if (centreX != baseX || centreY != baseY) {
-            ringShiftX = (centreX - baseX).toFloat()
-            ringShiftY = (centreY - baseY).toFloat()
-            iconView?.animate()
-                ?.translationX(ringShiftX)
-                ?.translationY(ringShiftY)
-                ?.setDuration(170)
-                ?.setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
-                ?.start()
-        }
-
-        val start = -Math.PI / 2
         items.forEachIndexed { index, slot ->
-            val angle = start + index * (2 * Math.PI / items.size)
-            val cx = centreX + (radius * cos(angle)).roundToInt()
-            val cy = centreY + (radius * sin(angle)).roundToInt()
-
             val params = WindowManager.LayoutParams(
                 size,
                 size,
@@ -617,9 +651,7 @@ class HoverOverlay(private val context: Context) {
             )
             params.gravity = Gravity.TOP or Gravity.START
             attachCutoutMode(params)
-            params.x = (cx - size / 2).coerceIn(0, (bounds.width - size).coerceAtLeast(0))
-            params.y = (cy - size / 2)
-                .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+            applyRingPosition(index, items.size, params)
 
             val bubble = buildBubble(slot)
             if (safely { windowManager.addView(bubble, params) }) {
@@ -639,6 +671,104 @@ class HoverOverlay(private val context: Context) {
         }
 
         if (ring.isEmpty()) onMenuClosed?.invoke()
+    }
+
+    /**
+     * Where the ring sits, and how far the icon has to move for it to fit.
+     *
+     * @param allowShift false while the pen is dragging the icon: pushing the icon away
+     * from the finger that is holding it would fight the drag, so the ring is allowed to
+     * hang off the edge until the drop.
+     * @param smooth glide the icon window there instead of putting it there: the window
+     * is moved by the window manager, and `updateViewLayout` cannot be animated by the
+     * view system, so the glide is a short run of layout updates of its own.
+     */
+    private fun computeRingCentre(allowShift: Boolean, smooth: Boolean = false) {
+        val bounds = screenBounds()
+        val size = dp(RING_ITEM_DP)
+        val baseX = iconHomeX + size / 2
+        val baseY = iconHomeY + size / 2
+
+        val shiftX: Int
+        val shiftY: Int
+        if (allowShift) {
+            val half = ringRadius + size / 2
+            val margin = dp(EDGE_MARGIN_DP)
+            ringCentreX = clamp(baseX, margin + half, bounds.width - margin - half)
+            ringCentreY = clamp(baseY, bounds.top + margin + half, bounds.bottom - margin - half)
+            shiftX = ringCentreX - baseX
+            shiftY = ringCentreY - baseY
+        } else {
+            ringCentreX = baseX
+            ringCentreY = baseY
+            shiftX = 0
+            shiftY = 0
+        }
+
+        shiftAnimator?.cancel()
+        shiftAnimator = null
+        if (smooth && (shiftX != 0 || shiftY != 0)) {
+            val fromX = ringShiftX
+            val fromY = ringShiftY
+            shiftAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SHIFT_MS
+                interpolator = PathInterpolator(0.2f, 0f, 0.1f, 1f)
+                addUpdateListener { anim ->
+                    val t = anim.animatedFraction
+                    ringShiftX = (fromX + (shiftX - fromX) * t).roundToInt()
+                    ringShiftY = (fromY + (shiftY - fromY) * t).roundToInt()
+                    syncIconWindow()
+                }
+                start()
+            }
+        } else {
+            ringShiftX = shiftX
+            ringShiftY = shiftY
+        }
+        syncIconWindow()
+    }
+
+    /** Put one bubble at its angle around the current centre. */
+    private fun applyRingPosition(index: Int, count: Int, params: WindowManager.LayoutParams) {
+        val bounds = screenBounds()
+        val size = dp(RING_ITEM_DP)
+        val angle = -Math.PI / 2 + index * (2 * Math.PI / count)
+        val cx = ringCentreX + (ringRadius * cos(angle)).roundToInt()
+        val cy = ringCentreY + (ringRadius * sin(angle)).roundToInt()
+        params.x = (cx - size / 2).coerceIn(0, (bounds.width - size).coerceAtLeast(0))
+        params.y = (cy - size / 2)
+            .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+    }
+
+    /** Re-place the open ring: every bubble, and the icon under it. */
+    private fun layoutRing(allowShift: Boolean) {
+        if (ring.isEmpty()) return
+        computeRingCentre(allowShift)
+        ring.forEachIndexed { index, (view, params) ->
+            applyRingPosition(index, ring.size, params)
+            safely { windowManager.updateViewLayout(view, params) }
+        }
+    }
+
+    /**
+     * The icon moved: bring the open menu with it.
+     *
+     * Throttled, because a drag delivers events faster than the window manager wants to
+     * hear about them.
+     */
+    private fun followIcon(now: Long) {
+        if (now - lastFollow < FOLLOW_MS) return
+        lastFollow = now
+
+        val card = menuView
+        val cardParams = menuParams
+        if (card != null && cardParams != null) {
+            positionCard(cardParams, menuColumns, menuRows)
+            safely { windowManager.updateViewLayout(card, cardParams) }
+            return
+        }
+        // while dragging, the ring follows without pushing the icon around
+        layoutRing(allowShift = !iconDragging)
     }
 
     /** One bubble of the ring: an app's own icon, or a plate with a system glyph. */
@@ -801,5 +931,7 @@ class HoverOverlay(private val context: Context) {
         const val RING_RADIUS_DP = 68f
         const val RING_STAGGER_MS = 40L
         const val RING_POP_MS = 220L
+        const val FOLLOW_MS = 40L
+        const val SHIFT_MS = 220L
     }
 }

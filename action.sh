@@ -114,7 +114,7 @@ echo "to change it: reinstall the module and press Vol+ (light) or Vol- (dark)"
 
 echo
 echo "--- companion app (the pen menu) ---"
-APP_PKG=dev.brick.opensung
+APP_PKG=com.smileyface.opensung
 APK=$MODDIR/app/opensung-manager.apk
 APP_V=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1)
 if [ -n "$APP_V" ]; then
