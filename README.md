@@ -148,14 +148,23 @@ can grant all three itself, so the app never asks. (An APK installed by hand
 instead of by the module has no such grant and will offer a button for the overlay
 one - everything else it can live without.)
 
-**What appears:** a translucent pen button at the middle of the **right** edge (side
-and vertical position are configurable in the app). It sits there while you work,
-hides itself **10 seconds after the pen stops hovering**, and comes straight back on
-the next hover - so it is a predictable target without sitting over your drawing.
-Tap it with the pen and a Material 3 card opens next to it with up to five
-shortcuts: any installed app, plus a **Screenshot** action that uses root
-`screencap` and publishes through MediaStore, so it lands in
-`Pictures/Screenshots` and shows up in the gallery with no permission prompt.
+**What appears:** a pen button at the middle of the **right** edge (side and vertical
+position are configurable in the app): a dark disc with a hairline ring and a white
+Material Symbols pen inside, because a black glyph on a translucent disc disappears on
+a dark page. It sits there while you work, hides itself **10 seconds after the last
+pen activity**, and comes straight back on the next hover - so it is a predictable
+target without sitting over your drawing.
+
+Pen activity means any of: the pen in hover range, a tap on the icon, the menu being
+closed (by picking something, by tapping the icon again, or by a tap elsewhere). The
+icon is **not** removed when you press it: it stays on screen beside the menu and fades
+ten seconds after you stop, which is what makes it predictable with a pen. Tapping it
+again closes the menu - so the icon is a toggle.
+
+A Material 3 card opens next to it with up to five shortcuts: any installed app, plus
+a **Screenshot** action that uses root `screencap` and publishes through MediaStore, so
+it lands in `Pictures/Screenshots` and shows up in the gallery with no permission
+prompt.
 
 **Touch, honestly:** an overlay window that accepts touches takes those touches from
 the app underneath, so the icon owns a 48dp square while it is visible. It hides ten
@@ -491,7 +500,8 @@ Logs: `/data/adb/opensung/opensungd.log` (rotated to `.log.old` past 512 KB).
 ### The pen icon does not appear
 
 The icon is drawn by the **Opensung** app, not by the daemon, and it hides itself
-ten seconds after the pen leaves the screen. So work down this list:
+ten seconds after the last pen activity (hover, a tap on it, or the menu closing).
+So work down this list:
 
 1. **Is the app installed?** There is no icon without it. Check with
    `dumpsys package dev.brick.opensung | grep versionCode`. If it is missing, the
