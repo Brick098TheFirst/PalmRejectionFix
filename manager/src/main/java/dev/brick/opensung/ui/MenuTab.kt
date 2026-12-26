@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
+import dev.brick.opensung.core.MenuLook
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Slot
 
@@ -29,6 +30,7 @@ fun MenuTab(
     onLayout: (MenuLayout) -> Unit,
     onMenuText: (Boolean) -> Unit,
     onAnimation: (MenuAnimation) -> Unit,
+    onLook: (MenuLook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.verticalScroll(rememberScrollState())) {
@@ -41,7 +43,10 @@ fun MenuTab(
                     onClick = { if (slot.type.isEmpty()) onSlotClick(index) else onClearSlot(index) },
                 )
             }
-            Note("Tap an empty slot to choose an app. Tap a filled one to clear it.")
+            Note(
+                "Tap an empty entry to choose what it does - an app, or a system action " +
+                    "like Screenshot. Tap a filled one to clear it."
+            )
         }
 
         SectionCard(title = "Icon") {
@@ -91,19 +96,23 @@ fun MenuTab(
                 options = MenuLayout.entries.map { it.title },
                 selectedIndex = MenuLayout.entries.indexOf(prefs.menuLayout).coerceAtLeast(0),
                 onSelect = { onLayout(MenuLayout.entries[it]) },
-                perRow = 2,
+                perRow = 4,
             )
             Note(
                 when (prefs.menuLayout) {
                     MenuLayout.LIST ->
-                        "A card beside the icon. Keep the labels on for a readable list, or " +
-                            "turn them off for a compact stack of icons."
+                        "A card beside the icon: the app's icon and its name, one per row."
                     MenuLayout.RADIAL ->
-                        "A ring of icons around the icon, as many entries as you have slots. " +
-                            "The ring only works with icons - there is no room for text."
+                        "A ring of entries around the icon, as many as you have slots - up to " +
+                            "eight. Icons only, and the icon moves aside if the ring would run " +
+                            "off the screen."
+                    MenuLayout.GRID ->
+                        "A two-column card of icons. No names, so it stays out of the way."
+                    MenuLayout.STRIP ->
+                        "One row of icons beside the icon. The smallest menu there is."
                 }
             )
-            if (prefs.menuLayout == MenuLayout.LIST) {
+            if (prefs.menuLayout.hasLabels) {
                 ToggleRow(
                     title = "Labels",
                     checked = prefs.menuText,
@@ -112,20 +121,29 @@ fun MenuTab(
                 )
             }
 
+            SectionTitle("Look")
+            ChipRow(
+                options = MenuLook.entries.map { it.title },
+                selectedIndex = MenuLook.entries.indexOf(prefs.menuLook).coerceAtLeast(0),
+                onSelect = { onLook(MenuLook.entries[it]) },
+                perRow = 3,
+            )
+            Note(
+                when (prefs.menuLook) {
+                    MenuLook.DARK -> "Dark plates with white icons. Reads over anything."
+                    MenuLook.LIGHT -> "Light plates with dark icons, for a bright page."
+                    MenuLook.GLASS -> "Half see-through dark plates. Prettiest over text."
+                }
+            )
+
             SectionTitle("Animation")
             ChipRow(
                 options = MenuAnimation.entries.map { it.title },
                 selectedIndex = MenuAnimation.entries.indexOf(prefs.menuAnimation).coerceAtLeast(0),
                 onSelect = { onAnimation(MenuAnimation.entries[it]) },
-                perRow = 3,
+                perRow = 4,
             )
-            Note(
-                when (prefs.menuAnimation) {
-                    MenuAnimation.SCALE -> "Grows out of the icon with a spring."
-                    MenuAnimation.FADE -> "Just appears. The quietest of the three."
-                    MenuAnimation.SLIDE -> "Slides out from the icon towards the middle of the screen."
-                }
-            )
+            Note(prefs.menuAnimation.detail)
         }
     }
 }

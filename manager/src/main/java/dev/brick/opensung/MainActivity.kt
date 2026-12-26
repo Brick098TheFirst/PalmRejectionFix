@@ -43,6 +43,7 @@ private sealed interface Screen {
     data object Exceptions : Screen
     data object DrawTest : Screen
     data class SlotPicker(val index: Int) : Screen
+    data class SlotApp(val index: Int) : Screen
     data class ActionPickerFor(val gesture: Gesture) : Screen
     data class GestureApp(val gesture: Gesture) : Screen
     data class ExemptApp(val forButton: Boolean) : Screen
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
                     onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
                     onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
+                    onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
                     onSlotClick = ::openPicker,
                     onClearSlot = ::clearSlot,
                     onRefresh = { refresh() },
@@ -103,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     Screen.DrawTest -> DrawTestScreen(onBack = { screen = null })
 
                     is Screen.ActionPickerFor -> ActionPicker(
-                        gesture = current.gesture,
+                        title = current.gesture.title,
                         current = state.prefs.action(current.gesture),
                         onPick = { slot ->
                             setPenAction(current.gesture, slot)
@@ -134,13 +136,24 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { screen = Screen.Exceptions },
                     )
 
-                    is Screen.SlotPicker -> AppPicker(
+                    is Screen.SlotPicker -> ActionPicker(
+                        title = "Menu entry ${current.index + 1}",
+                        current = state.prefs.slots.getOrNull(current.index) ?: Slot(),
+                        onPick = { slot ->
+                            assignSlot(current.index, slot)
+                            screen = null
+                        },
+                        onPickApp = { screen = Screen.SlotApp(current.index) },
+                        onDismiss = { screen = null },
+                    )
+
+                    is Screen.SlotApp -> AppPicker(
                         apps = apps,
                         onPick = { entry ->
                             assignApp(current.index, entry)
                             screen = null
                         },
-                        onDismiss = { screen = null },
+                        onDismiss = { screen = Screen.SlotPicker(current.index) },
                     )
 
                     null -> Unit
@@ -263,6 +276,14 @@ class MainActivity : ComponentActivity() {
         val slots = state.prefs.slots.toMutableList()
         while (slots.size < Prefs.SLOT_COUNT) slots.add(Slot())
         slots[index] = Slot(type = "app", value = entry.pkg, label = entry.label)
+        savePrefs(state.prefs.copy(slots = slots.toList()))
+    }
+
+    /** Put any action - a system one or an app - into a menu slot. */
+    private fun assignSlot(index: Int, slot: Slot) {
+        val slots = state.prefs.slots.toMutableList()
+        while (slots.size < Prefs.SLOT_COUNT) slots.add(Slot())
+        slots[index] = slot
         savePrefs(state.prefs.copy(slots = slots.toList()))
     }
 

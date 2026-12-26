@@ -9,26 +9,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
-import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.Slot
 
 /**
- * What one pen-button gesture does, in two groups that say what they are: system actions
- * this app performs itself, and apps it launches.
+ * One choice - what a pen-button gesture does, or what a menu entry is - in two groups
+ * that say what they are: system actions this app performs itself, and apps it launches.
  *
  * The split exists because "screenshot" was hiding in a flat list next to apps and keys -
- * it is neither, and nobody looking for it knew where it had gone.
+ * it is neither, and nobody looking for it knew where it had gone. A menu entry is the
+ * same kind of choice, so it uses the same picker: the menu was apps-only, which meant a
+ * system action could not be put in it at all.
  */
 @Composable
 fun ActionPicker(
-    gesture: Gesture,
+    title: String,
     current: Slot,
     onPick: (Slot) -> Unit,
     onPickApp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    FullScreenDialog(title = gesture.title, onDismiss = onDismiss) { modifier ->
+    FullScreenDialog(title = title, onDismiss = onDismiss) { modifier ->
         Column(
             modifier
                 .verticalScroll(rememberScrollState())
