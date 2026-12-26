@@ -6,7 +6,10 @@ import org.json.JSONObject
 
 /** One entry of the pen menu, or one pen-button action. */
 data class Slot(
-    /** "app", "screenshot", "key" (an Android key event) or "" for empty */
+    /**
+     * "app", "screenshot", "key" (an Android key event), "menu" (open or close the
+     * hover menu) or "palm" (flip palm rejection), or "" for empty.
+     */
     val type: String = "",
     /** package name for "app", the key name for "key", evdev hex for "evdev" */
     val value: String = "",

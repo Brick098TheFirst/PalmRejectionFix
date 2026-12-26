@@ -83,6 +83,8 @@ private fun slotTitle(slot: Slot): String = when (slot.type) {
     "app" -> slot.label.ifBlank { slot.value }
     "screenshot" -> "Screenshot"
     "key" -> dev.brick.opensung.core.PenButton.keyTitle(slot.value)
+    "menu" -> "Pen menu"
+    "palm" -> "Palm rejection"
     "" -> "Add"
     else -> slot.type
 }

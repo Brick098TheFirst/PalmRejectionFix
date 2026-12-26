@@ -26,6 +26,7 @@ import dev.brick.opensung.core.Store
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
+import dev.brick.opensung.ui.DrawTestScreen
 import dev.brick.opensung.ui.ExceptionsScreen
 import dev.brick.opensung.ui.ManagerScreen
 import dev.brick.opensung.ui.ManagerState
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 /** Which dialog is open, if any. */
 private sealed interface Screen {
     data object Exceptions : Screen
+    data object DrawTest : Screen
     data class SlotPicker(val index: Int) : Screen
     data class ActionPickerFor(val gesture: Gesture) : Screen
     data class GestureApp(val gesture: Gesture) : Screen
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onOpenExceptions = { screen = Screen.Exceptions },
                     onReset = ::resetConfig,
                     onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
+                    onOpenDrawTest = { screen = Screen.DrawTest },
                     onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                     onShowTouches = ::setShowTouches,
                 )
@@ -89,6 +92,8 @@ class MainActivity : ComponentActivity() {
                         onAdd = { forButton -> screen = Screen.ExemptApp(forButton) },
                         onDismiss = { screen = null },
                     )
+
+                    Screen.DrawTest -> DrawTestScreen(onBack = { screen = null })
 
                     is Screen.ActionPickerFor -> ActionPicker(
                         gesture = current.gesture,

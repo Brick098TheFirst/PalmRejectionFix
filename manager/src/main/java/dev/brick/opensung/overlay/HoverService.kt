@@ -80,6 +80,7 @@ class HoverService : Service() {
         overlay = HoverOverlay(this)
         overlay.onAction = ::perform
         overlay.onIconTapped = { lastActivity = System.currentTimeMillis() }
+        overlay.onIconMoved = { leftEdge, fraction -> dropIconAt(leftEdge, fraction) }
         overlay.onMenuClosed = { lastActivity = System.currentTimeMillis() }
         startInForeground()
         handler.post(tick)
@@ -136,6 +137,7 @@ class HoverService : Service() {
      */
     private fun updateOverlay(now: Long) {
         val recent = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
+        penInRange = penNear
 
         // the menu is a popup: it goes away ten seconds after the last interaction
         if (overlay.menuVisible && !recent) overlay.hideMenu()
@@ -143,7 +145,9 @@ class HoverService : Service() {
         // the icon only goes away when the user asked for that. With "Hide when idle"
         // on, the pen is the only thing that can bring it back - which is fine as a
         // choice and useless as a default, because a finger cannot summon it.
-        val keepIcon = recent || !prefsCache.iconIdleHide
+        // a drag in progress outranks the idle timer: an icon cannot vanish under a
+        // finger that is still moving it
+        val keepIcon = recent || !prefsCache.iconIdleHide || overlay.iconDragging
         if (keepIcon) {
             if (!overlay.iconVisible) overlay.showIcon()
         } else if (overlay.iconVisible) {
@@ -188,6 +192,56 @@ class HoverService : Service() {
             "key" -> thread(name = "key") {
                 PenButton.performSlot(this, slot)
             }
+
+            ACTION_MENU -> toggleMenu()
+
+            // "palm" flips config.conf and restarts the daemon, which needs root and
+            // therefore a thread of its own
+            ACTION_PALM -> thread(name = "palm") {
+                val message = PenButton.performSlot(this, slot)
+                if (message != null) handler.post { toast(message) }
+            }
+        }
+    }
+
+    // --- icon placement --------------------------------------------------------
+
+    /**
+     * The icon was dropped: keep it, and write it where the app's sliders would.
+     *
+     * Writing goes through [Store.save], i.e. the same `menu.json` the manager edits, so
+     * dragging and sliding cannot drift apart and the position survives a reboot.
+     */
+    private fun dropIconAt(leftEdge: Boolean, fraction: Float) {
+        lastActivity = System.currentTimeMillis()
+        thread(name = "icon-drop") {
+            val updated = Store.load(this).copy(
+                leftEdge = leftEdge,
+                verticalFraction = fraction.coerceIn(0f, 1f),
+            )
+            if (Store.save(this, updated)) {
+                prefsCache = updated
+                handler.post { overlay.update(updated) }
+            }
+        }
+    }
+
+    // --- the menu as an action -------------------------------------------------
+
+    /**
+     * Open the pen menu, or close it when it is already open.
+     *
+     * The pen button can be mapped to this, which is what makes the menu reachable
+     * without aiming at a 48dp disc first - and a long press of the button can close
+     * whatever it opened.
+     */
+    private fun toggleMenu() {
+        lastActivity = System.currentTimeMillis()
+        if (overlay.menuVisible) {
+            overlay.hideMenu()
+        } else {
+            if (!overlay.iconVisible) overlay.showIcon()
+            overlay.showMenu()
         }
     }
 
@@ -197,6 +251,10 @@ class HoverService : Service() {
             val prefs = Store.load(this)
             val foreground = Foreground.current(this)
             if (foreground != null && prefs.exemptButton.contains(foreground)) return@thread
+            if (prefs.action(gesture).type == ACTION_MENU) {
+                handler.post { toggleMenu() }
+                return@thread
+            }
             val message = PenButton.perform(this, gesture, prefs)
             if (message != null) handler.post { toast(message) }
         }
@@ -255,6 +313,21 @@ class HoverService : Service() {
         /** True while the service is alive; the manager shows this instead of guessing. */
         @Volatile
         var isRunning = false
+
+        /**
+         * Is the pen in range right now, as far as the daemon's broadcasts say?
+         *
+         * The draw test reads this: a finger touch that arrives while the pen is up
+         * should never happen, because the daemon has the touch node grabbed - so any
+         * that does is a leak, and that is worth showing a number for.
+         */
+        @Volatile
+        var penInRange = false
+            private set
+
+        /** Slot types that are not pen-button-only: the menu can carry them too. */
+        const val ACTION_MENU = "menu"
+        const val ACTION_PALM = "palm"
 
         const val ACTION_HOVER = "dev.brick.opensung.action.HOVER"
         const val ACTION_RELOAD = "dev.brick.opensung.action.RELOAD"

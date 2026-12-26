@@ -25,6 +25,7 @@ fun PenTab(
     prefs: Prefs,
     state: ManagerState,
     onEditGesture: (Gesture) -> Unit,
+    onOpenDrawTest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.verticalScroll(rememberScrollState())) {
@@ -44,6 +45,15 @@ fun PenTab(
                 )
             }
         }
+
+        SectionCard(title = "Test") {
+            NavRow(
+                title = "Draw test",
+                detail = "Pen draws, a finger must not - counts anything that leaks through",
+                icon = painterResource(R.drawable.ic_touch),
+                onClick = onOpenDrawTest,
+            )
+        }
     }
 }
 
@@ -51,5 +61,7 @@ fun actionTitle(action: dev.brick.opensung.core.Slot): String = when (action.typ
     "app" -> action.label.ifBlank { action.value }
     "screenshot" -> "Screenshot"
     "key" -> dev.brick.opensung.core.PenButton.keyTitle(action.value)
+    "menu" -> "Pen menu"
+    "palm" -> "Palm rejection"
     else -> "Nothing"
 }
