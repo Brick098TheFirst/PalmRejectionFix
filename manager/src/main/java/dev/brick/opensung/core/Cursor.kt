@@ -1,92 +1,57 @@
 package dev.brick.opensung.core
 
 /**
- * The pen cursor.
+ * The pen cursor, as far as the app is concerned: it does not own it.
  *
  * On Android 12+ inputflinger draws the stylus hover dot itself
  * (`PointerChoreographer::processStylusHoverEventLocked`), from the framework's
- * `Pointer` style, and only while Show touches is on. An app cannot paint that
- * better: it would lag, cost battery, and lose the pen the moment it is held still.
+ * `Pointer` style, and only while Show touches is on. The dot's shape and colour are
+ * framework resources, so the only thing that can change them is a resource overlay
+ * on the `android` package - and an overlay on a read-only partition is immutable, so
+ * it has to be **static** and applied while the framework starts. A static overlay
+ * cannot be reloaded while the system runs.
  *
- * So the cursor is a resource overlay on the `android` package, built at build time
- * and shipped with the module. One rule from AOSP decides the whole design: an
- * overlay that targets `android` and sits on a read-only partition is **immutable**,
- * so the overlay manager will never enable a non-static one at runtime. The module
- * therefore installs exactly one **static** overlay in `/system/product/overlay`,
- * chosen at flash time, and this class swaps that file and asks for a reboot -
- * `cmd overlay enable` cannot do it.
+ * Which leaves one honest place to choose it: the installer. `customize.sh` asks for
+ * dark or light with the volume keys, defaults to the device's theme after 30 seconds,
+ * and installs exactly one overlay in `/system/product/overlay`. So there is no cursor
+ * setting in this app - the only thing left to do here is report what is installed and
+ * keep Show touches, which the hover dot is gated on.
  */
 object Cursor {
 
     private const val MODULE = ModuleConfig.MODULE_DIR
     private const val STORE = "$MODULE/cursor"
-    private const val ACTIVE = "$MODULE/system/product/overlay/OpensungCursor.apk"
 
     data class Snapshot(
-        /** themes the module shipped, by file name */
-        val themes: List<String> = emptyList(),
-        /** choice recorded in the store, e.g. "dot-m" */
-        val choice: String? = null,
-        /** a change was written after boot and needs a reboot */
-        val pending: Boolean = false,
+        /** "dark" or "light": what the installer chose, if the files say so */
+        val variant: String? = null,
+        /** whether the static overlay file is actually installed */
+        val installed: Boolean = false,
         val showTouches: Boolean = false,
         /** pen input device files: without them the ROM treats the pen as a mouse */
         val penFiles: Int = 0,
-    ) {
-        val count: Int get() = themes.size
-    }
+    )
 
-    fun fileName(shape: CursorShape, size: CursorSize): String =
-        "OpensungCursor-${shape.key}-${size.key}.apk"
-
-    fun choiceOf(shape: CursorShape, size: CursorSize): String = "${shape.key}-${size.key}"
-
-    /** Everything the UI shows about the cursor, from one root call. */
+    /** Everything the app shows about the pen input, from one root call. */
     fun snapshot(): Snapshot {
         val raw = Root.su(
-            "ls '$STORE' 2>/dev/null; echo ---; " +
-                "cat '$STORE/choice' 2>/dev/null; echo ---; " +
+            "cat '$STORE/active' 2>/dev/null; echo ---; " +
+                "test -f '$MODULE/system/product/overlay/OpensungCursor.apk' && echo yes; echo ---; " +
                 "settings get system show_touches 2>/dev/null; echo ---; " +
-                "ls '$MODULE/system/usr/idc' 2>/dev/null; echo ---; " +
-                "ls '$STORE/pending' 2>/dev/null"
+                "ls '$MODULE/system/usr/idc' 2>/dev/null"
         ).out
         val parts = raw.split("---")
         fun lines(index: Int) = parts.getOrNull(index).orEmpty()
             .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         return Snapshot(
-            themes = lines(0).filter { it.startsWith("OpensungCursor-") && it.endsWith(".apk") },
-            choice = lines(1).firstOrNull(),
+            variant = lines(0).firstOrNull(),
+            installed = lines(1).firstOrNull() == "yes",
             showTouches = lines(2).firstOrNull() == "1",
             penFiles = lines(3).count { it.endsWith(".idc") },
-            pending = lines(4).isNotEmpty(),
         )
     }
-
-    /**
-     * Install the chosen theme: copy it over the active overlay and remember the
-     * choice. The copy only takes effect on the next boot, because a static overlay
-     * is applied while the framework starts.
-     */
-    fun apply(shape: CursorShape, size: CursorSize): Boolean {
-        val file = fileName(shape, size)
-        val choice = choiceOf(shape, size)
-        val result = Root.su(
-            "test -f '$STORE/$file' && " +
-                "mkdir -p '${ACTIVE.substringBeforeLast('/')}' && " +
-                "cp -f '$STORE/$file' '$ACTIVE' && chmod 644 '$ACTIVE' && " +
-                "echo '$choice' > '$STORE/choice' && echo '$choice' > '$STORE/pending' && echo ok"
-        )
-        return result.out.contains("ok")
-    }
-
-    /** Reboot, which is what a static overlay change needs. */
-    fun reboot(): Boolean =
-        Root.su("svc power reboot || reboot").ok
 
     /** Show touches is what the hover dot is gated on; the overlay hides finger dots. */
-    fun showTouches(): Boolean =
-        Root.su("settings get system show_touches").out.trim() == "1"
-
     fun setShowTouches(on: Boolean): Boolean =
         Root.su("settings put system ${if (on) "show_touches 1" else "show_touches 0"}").ok
 }

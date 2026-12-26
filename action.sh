@@ -104,12 +104,13 @@ else
 fi
 STORE=/data/adb/modules/opensung/cursor
 ACTIVE=/data/adb/modules/opensung/system/product/overlay/OpensungCursor.apk
-echo "cursor themes: $(ls "$STORE"/OpensungCursor-*.apk 2>/dev/null | wc -l) available, choice: $(cat "$STORE/choice" 2>/dev/null || echo 'default')"
+echo "cursor variant: $(cat "$STORE/active" 2>/dev/null || echo 'unknown - reinstall the module')"
 if [ -f "$ACTIVE" ]; then
     echo "active overlay: $(wc -c < "$ACTIVE") bytes in system/product/overlay"
 else
     echo "active overlay: MISSING - no hover dot shape will apply"
 fi
+echo "to change it: reinstall the module and press Vol+ (light) or Vol- (dark)"
 
 echo
 echo "--- companion app (the pen menu) ---"

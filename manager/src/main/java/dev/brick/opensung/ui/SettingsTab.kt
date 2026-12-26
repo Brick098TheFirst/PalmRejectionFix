@@ -8,9 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import dev.brick.opensung.R
 import dev.brick.opensung.core.ThemeMode
 
 /** Appearance, diagnostics, credits. */
@@ -19,7 +17,6 @@ fun SettingsTab(
     state: ManagerState,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
-    onReboot: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -36,13 +33,6 @@ fun SettingsTab(
                 onChange = onShowTouches,
                 detail = "The pen dot uses it. Finger dots are hidden by the overlay.",
             )
-            if (state.cursorPending) {
-                NavRow(
-                    title = "Reboot to apply the cursor",
-                    icon = painterResource(R.drawable.ic_restart),
-                    onClick = onReboot,
-                )
-            }
         }
 
         SectionCard(title = "Status") {
@@ -50,15 +40,18 @@ fun SettingsTab(
             StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")
             StatusRow("Pen type", state.penClass())
             StatusRow("Pen button", state.penButton())
-            StatusRow("Pen input files", if (state.penFiles > 0) "${state.penFiles} installed" else "missing - flash the module")
+            StatusRow(
+                "Pen input files",
+                if (state.penFiles > 0) "${state.penFiles} installed" else "missing - flash the module",
+            )
             StatusRow("Root", state.rootState.name.lowercase())
             StatusRow("Overlay permission", if (state.canDraw) "granted" else "missing")
             StatusRow(
                 "Pen cursor",
-                if (state.cursorThemes == 0) {
-                    "no themes in this build"
-                } else {
-                    "${state.cursorThemes} themes, using ${state.cursorChoice ?: "default"}"
+                when {
+                    !state.cursorInstalled -> "no overlay installed - flash the module"
+                    state.cursorVariant != null -> "${state.cursorVariant} overlay installed"
+                    else -> "overlay installed"
                 },
             )
             StatusRow("App", state.appVersion)
@@ -67,9 +60,12 @@ fun SettingsTab(
 
         SectionCard(title = "About") {
             Text(
-                text = "The pen cursor follows Kruger0/SPenCursorOverlay (MIT): the S Pen is " +
-                    "declared as a touchscreen in an input device file and the framework " +
-                    "hover dot is replaced with a resource overlay.",
+                text = "Pen cursor: the two overlay APKs are Kruger0/SPenCursorOverlay " +
+                    "(MIT), vendored unmodified - see vendor/spencursoroverlay in the source. " +
+                    "The credits are theirs: the S Pen is declared a touchscreen in an input " +
+                    "device file, and the framework's hover dot, tap dot and mouse arrow are " +
+                    "replaced by their static resource overlays. Dark or light is chosen with " +
+                    "the volume keys while the module installs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),

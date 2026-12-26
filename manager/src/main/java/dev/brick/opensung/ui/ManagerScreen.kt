@@ -19,8 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import dev.brick.opensung.R
-import dev.brick.opensung.core.CursorShape
-import dev.brick.opensung.core.CursorSize
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ThemeMode
 
@@ -54,8 +52,6 @@ fun ManagerScreen(
     onRequestOverlay: () -> Unit,
     onStartService: () -> Unit,
     onOpenExceptions: () -> Unit,
-    onCursor: (CursorShape, CursorSize) -> Unit,
-    onReboot: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
@@ -109,8 +105,6 @@ fun ManagerScreen(
                 Tab.PEN -> PenTab(
                     prefs = state.prefs,
                     state = state,
-                    onCursor = onCursor,
-                    onReboot = onReboot,
                     onEditGesture = onEditGesture,
                 )
 
@@ -127,7 +121,6 @@ fun ManagerScreen(
                     state = state,
                     onTheme = onTheme,
                     onShowTouches = onShowTouches,
-                    onReboot = onReboot,
                     onRefresh = onRefresh,
                 )
             }

@@ -193,23 +193,38 @@ this ROM family:
   names out of `/proc/bus/input/devices`, so nothing is hardcoded.
 * **Show touches is switched on**, because the dot is gated on it.
 * **The framework drawables are replaced** by a resource overlay on the `android`
-  package: `pointer_spot_hover` becomes the chosen cursor and `pointer_spot_touch`
-  becomes transparent, so the flag never paints a dot for a finger. Each theme ships
-  one bitmap per density bucket, so the cursor is the same physical size on any panel,
-  with the hotspot exactly on its centre.
+  package: the hover dot, the tap dot (made transparent, so the flag never paints a
+  dot for a finger) and the mouse arrow.
 
 Two details decide whether that overlay works at all, and both are easy to get wrong:
 it must be **static** (`android:isStatic="true"`), and it must live in
 **`/system/product/overlay`**. An overlay that targets `android` on a read-only
 partition is immutable, so the overlay manager will never enable a non-static one at
-runtime - `cmd overlay` cannot switch these.
+runtime - `cmd overlay` cannot switch these. A third detail is why the overlays here
+are not built by this repository: an overlay replaces resources **by resource id**, and
+those ids only line up when the overlay is linked against the framework's own
+`framework-res.apk`. Linked against a plain `android.jar`, the APK installs, the module
+flashes and the dot never changes - silently.
 
-So: five shapes (dot, ring, crosshair, cross, square) in three sizes (10, 14, 20 dp)
-are built by `tools/make_cursors.py` and compiled by `ci/cursors.sh`. All fifteen
-travel inside the module in `cursor/`, and the installer copies one into
-`system/product/overlay/OpensungCursor.apk`. Changing it in **Pen → Cursor** swaps
-that file, and the new shape appears **after a reboot** - which the app offers,
-because a static overlay is applied while the framework starts.
+So the two overlays (**dark** and **light**) are `Kruger0/SPenCursorOverlay`'s own
+built APKs, vendored unmodified in `vendor/spencursoroverlay/` with their MIT licence
+and a note on where they came from. A static overlay cannot be swapped while Android is
+running, so the colour is not a setting:
+
+```
+  --- Pen cursor ---
+  Vol+  light cursor (dark ink, for a white page)
+  Vol-  dark cursor (bright dot, for a dark page)
+
+  Your tablet's theme is dark, which is the default.
+  Waiting 30s for a key press...
+```
+
+Press a volume key while the module installs, or do nothing for 30 seconds and it
+follows the tablet's own theme. Either way exactly one overlay is installed as
+`system/product/overlay/OpensungCursor.apk`. **Reinstall the module to change it** -
+that is the only honest way to change a static overlay, and the app says which one is
+in instead of pretending it can switch it.
 
 ### Pen button
 The button is one evdev key, and which key depends on the pen: `BTN_STYLUS` on most
@@ -260,9 +275,9 @@ Four icon-only destinations at the bottom, Material Symbols throughout:
 | Tab | What is in it |
 | --- | --- |
 | Palm rejection (hand) | the switch, one status line, and the app exceptions |
-| Pen (stylus) | the cursor picker with a live preview, and the four pen-button gestures |
+| Pen (stylus) | the four pen-button gestures (the cursor is chosen at install) |
 | Menu (grid) | the five floating-menu slots, the icon on/off, its edge and position |
-| Settings (cog) | theme (System/Light/Dark), Show touches, restart UI, status, credits |
+| Settings (cog) | theme (System/Light/Dark), Show touches, status, credits |
 
 The theme follows the system by default and can be forced either way; both palettes
 come from the same dynamic-colour seed on Android 12+, so it is a real light and dark
@@ -488,11 +503,14 @@ the same lines.
 
 1. **Pen input files** must be listed. `missing` means the ROM still sees the pen as a
    mouse, so there is no stylus to draw a dot for: flash the module again.
-2. **Pen cursor** must show themes. `no themes in this build` means the build had no
-   Android SDK when it was packed - flash a CI build.
-3. **Show touches** must be on (the app has a switch for it).
-4. If you just changed the shape, **reboot**: a static overlay is only read while the
-   framework starts.
+2. **Pen cursor** must say `dark overlay installed` or `light overlay installed`.
+   `no overlay installed` means the installer could not write it: flash again and watch
+   the install log for the `pen cursor installed` line.
+3. **Show touches** must be on (the app has a switch for it) - the dot is gated on it.
+4. A cursor colour change needs a **reinstall** (or at least deleting
+   `system/product/overlay/OpensungCursor.apk` and rebooting): a static overlay is only
+   read while the framework starts.
+5. Wrong colour for your theme? Reinstall and press the other volume key.
 
 ### The pen button does nothing
 
@@ -601,8 +619,11 @@ am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
 ## Credits
 
 * **[Kruger0/SPenCursorOverlay](https://github.com/Kruger0/SPenCursorOverlay)** (MIT) -
-  the approach that makes the pen cursor possible at all: declaring the S Pen a
-  touchscreen and replacing the framework's pointer drawable with a resource overlay.
+  the pen cursor is theirs: the `DarkCursor.apk` and `LightCursor.apk` overlays are
+  vendored unmodified in `vendor/spencursoroverlay/` (licence and checksums beside
+  them), and so is the approach - declaring the S Pen a touchscreen, replacing the
+  framework's pointer drawables with a static overlay, and asking for dark or light
+  with the volume keys during the install.
 * Material Symbols (Apache License 2.0) for every icon, generated by `tools/make_icons.py`.
 
 * The LineageOS and `gts7fewifi` maintainers (Bush-cat, Sujant-h) whose kernel

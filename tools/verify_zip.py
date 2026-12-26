@@ -8,7 +8,7 @@ overlay directories once produced a zip with no cursors at all, and nothing fail
 So decode every block back, check it is a real APK, and check the manifest inside it
 is a static overlay, which is the only kind Android will ever enable.
 
-Usage: tools/verify_zip.py <zip> [expected-overlay-count]
+Usage: tools/verify_zip.py <zip> [expected-overlay-count, default 2]
 Exits non-zero and prints what is wrong; silent-ish on success.
 """
 
@@ -44,7 +44,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     path = argv[1]
-    expected = int(argv[2]) if len(argv) > 2 else None
+    expected = int(argv[2]) if len(argv) > 2 else 2
 
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
@@ -54,13 +54,12 @@ def main(argv: list[str]) -> int:
         customize = archive.read("customize.sh").decode("utf-8", "replace")
 
     blocks = list(BLOCK.finditer(customize))
-    if expected == 0:
-        if blocks:
-            fail(f"{path} embeds {len(blocks)} overlays but the build says there are none")
-    elif not blocks:
+    if not blocks:
         fail(f"{path} carries no pen cursor overlays (customize.sh has no payload)")
-    elif expected is not None and len(blocks) != expected:
-        fail(f"{path} embeds {len(blocks)} overlays, the build made {expected}")
+    if len(blocks) != expected:
+        fail(f"{path} embeds {len(blocks)} overlays, expected {expected} (dark and light)")
+    if {match.group("name") for match in blocks} != {"dark.apk", "light.apk"}:
+        fail(f"{path} does not carry exactly dark.apk and light.apk in its payload")
 
     shapes = set()
     for match in blocks:
@@ -92,14 +91,21 @@ def main(argv: list[str]) -> int:
 
         if not present("isStatic"):
             fail(f"{name} is not a static overlay - Android would never enable it")
-        if not present("opensung.cursor"):
-            fail(f"{name} does not declare the opensung.cursor package")
+        # the vendored overlays keep Kruger0's package id: it is their compiled APK,
+        # and only one of the two is ever installed, so nothing can collide
+        if not present("com.krugdev.cursor.overlay"):
+            fail(f"{name} is not the vendored SPenCursorOverlay APK")
         shapes.add(name)
 
     if "system/product/overlay/OpensungCursor.apk" not in customize:
         fail("customize.sh never installs system/product/overlay/OpensungCursor.apk")
+    if "install_cursor_active" not in customize:
+        fail("customize.sh never calls install_cursor_active")
+    if "getevent" not in customize:
+        fail("customize.sh does not ask for the cursor colour with the volume keys")
 
     print(f"verify: ok {path} - {len(names)} entries, {len(shapes)} static overlays inside")
+    print(f"verify: overlays: {', '.join(sorted(shapes))}")
     print(f"verify: app inside: {'app/opensung-manager.apk' in names}")
     return 0
 

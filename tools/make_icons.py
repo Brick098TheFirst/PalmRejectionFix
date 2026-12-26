@@ -12,7 +12,8 @@ Usage:
     python3 tools/make_icons.py package/outlined
 
 Each symbol becomes res/drawable/ic_<name>.xml with the viewport Material Symbols
-uses (0 -960 960 960) and a black fill, so Compose's Icon can tint it.
+uses, wrapped in the translate that puts its 0 -960 960 960 box onto the vector's
+0 0 960 960 canvas, and a black fill so Compose's Icon can tint it.
 """
 import re
 import sys
@@ -26,6 +27,7 @@ ICONS = {
     "ic_settings": "settings",
     "ic_restart": "restart_alt",
     "ic_touch": "touch_app",
+    "ic_pen": "edit",
 }
 
 OUT = Path(__file__).resolve().parent.parent / "manager/src/main/res/drawable"
@@ -36,7 +38,13 @@ TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
     android:height="24dp"
     android:viewportWidth="960"
     android:viewportHeight="960">
-{paths}</vector>
+    <!-- Material Symbols draws inside viewBox "0 -960 960 960": the glyph is above
+         the origin at negative y. A <vector> has no viewBox origin, so without this
+         translate every path lands outside the canvas and the icon draws nothing -
+         the launcher foreground was the only one that had it. -->
+    <group android:translateY="960">
+{paths}    </group>
+</vector>
 """
 
 
@@ -49,9 +57,15 @@ def convert(svg: str) -> str:
     paths = re.findall(r'<path[^>]*\sd="([^"]+)"', svg)
     if not paths:
         raise SystemExit("no paths")
+    for d in paths:
+        # the translate above only works if the glyph really is drawn above the
+        # origin; a symbol that mixes both would be cut in half
+        numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", d)]
+        if numbers and min(numbers) < -960.5:
+            raise SystemExit(f"path leaves the symbol box: {d[:40]}")
     return "".join(
-        '    <path\n        android:fillColor="#FF000000"\n'
-        f'        android:pathData="{d}" />\n'
+        '        <path\n            android:fillColor="#FF000000"\n'
+        f'            android:pathData="{d}" />\n'
         for d in paths
     )
 

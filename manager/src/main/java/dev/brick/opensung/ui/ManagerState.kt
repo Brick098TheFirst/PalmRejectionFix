@@ -13,11 +13,9 @@ data class ManagerState(
     val canDraw: Boolean = false,
     val rootState: RootState = RootState.Unknown,
     val serviceRunning: Boolean = false,
-    /** themes the module shipped and the one chosen in the store */
-    val cursorChoice: String? = null,
-    val cursorThemes: Int = 0,
-    /** a theme was changed after the last boot */
-    val cursorPending: Boolean = false,
+    /** which overlay the installer put in, and whether it is there at all */
+    val cursorVariant: String? = null,
+    val cursorInstalled: Boolean = false,
     val showTouches: Boolean = false,
     /** lets the user check which build is actually installed */
     val appVersion: String = "",

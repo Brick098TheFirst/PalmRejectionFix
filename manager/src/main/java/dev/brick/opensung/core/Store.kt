@@ -38,35 +38,10 @@ enum class ThemeMode(val key: String, val title: String) {
     }
 }
 
-/** The drawn shapes the cursor overlay can install. */
-enum class CursorShape(val key: String, val title: String) {
-    DOT("dot", "Dot"),
-    RING("ring", "Ring"),
-    CROSSHAIR("crosshair", "Crosshair"),
-    CROSS("cross", "Cross"),
-    SQUARE("square", "Square"),
-    ;
-
-    companion object {
-        fun from(key: String?): CursorShape = entries.firstOrNull { it.key == key } ?: DOT
-    }
-}
-
-/** Sizes are physical: the overlay ships one bitmap per density bucket. */
-enum class CursorSize(val key: String, val title: String, val dp: Int) {
-    S("s", "Small", 10),
-    M("m", "Medium", 14),
-    L("l", "Large", 20),
-    ;
-
-    companion object {
-        fun from(key: String?): CursorSize = entries.firstOrNull { it.key == key } ?: M
-    }
-}
-
 /**
  * Everything the app owns: the icon, the five menu slots, the four pen-button
- * gestures, the per-app exceptions, the cursor and the app's own theme.
+ * gestures, the per-app exceptions and the app's own theme. The pen cursor is not
+ * here on purpose - it is a static overlay, chosen while the module is flashed.
  *
  * Kept in the module's state directory, not in app-private storage: the APK is
  * reinstalled by the module on every update and a re-signed update loses app data,
@@ -83,8 +58,6 @@ data class Prefs(
     val exemptButton: List<String> = emptyList(),
     /** follow the system, or force one of them */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val cursorShape: CursorShape = CursorShape.DOT,
-    val cursorSize: CursorSize = CursorSize.M,
 ) {
     fun action(gesture: Gesture): Slot = penActions[gesture.key] ?: Slot()
 
@@ -147,8 +120,6 @@ object Store {
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
             .put("exemptButton", JSONArray(prefs.exemptButton))
             .put("themeMode", prefs.themeMode.key)
-            .put("cursorShape", prefs.cursorShape.key)
-            .put("cursorSize", prefs.cursorSize.key)
             .toString(2)
     }
 
@@ -192,8 +163,6 @@ object Store {
             exemptPalm = parseList(json, "exemptPalm"),
             exemptButton = parseList(json, "exemptButton"),
             themeMode = ThemeMode.from(json.optString("themeMode")),
-            cursorShape = CursorShape.from(json.optString("cursorShape")),
-            cursorSize = CursorSize.from(json.optString("cursorSize")),
         )
     } catch (t: Throwable) {
         Prefs()
