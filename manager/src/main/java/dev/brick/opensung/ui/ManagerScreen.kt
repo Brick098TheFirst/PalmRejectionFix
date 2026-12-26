@@ -29,6 +29,7 @@ import dev.brick.opensung.R
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
+import dev.brick.opensung.core.MenuLook
 import dev.brick.opensung.core.ThemeMode
 
 /** The four pages, in the order they appear at the bottom. */
@@ -58,6 +59,7 @@ fun ManagerScreen(
     onLayout: (MenuLayout) -> Unit,
     onMenuText: (Boolean) -> Unit,
     onAnimation: (MenuAnimation) -> Unit,
+    onLook: (MenuLook) -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearSlot: (Int) -> Unit,
     onRefresh: () -> Unit,
@@ -147,6 +149,7 @@ fun ManagerScreen(
                         onLayout = onLayout,
                         onMenuText = onMenuText,
                         onAnimation = onAnimation,
+                        onLook = onLook,
                     )
 
                     Tab.SETTINGS -> SettingsTab(

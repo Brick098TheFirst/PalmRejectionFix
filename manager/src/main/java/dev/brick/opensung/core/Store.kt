@@ -41,11 +41,26 @@ enum class ThemeMode(val key: String, val title: String) {
     }
 }
 
-/** How the hover menu is arranged: a card beside the icon, or a ring around it. */
+/** How the hover menu is arranged. */
 enum class MenuLayout(val key: String, val title: String) {
+    /** a card beside the icon: icon, name, one per row */
     LIST("list", "List"),
+
+    /** one bubble per entry, arranged around the icon */
     RADIAL("radial", "Ring"),
+
+    /** a two-column card of icons, no names */
+    GRID("grid", "Grid"),
+
+    /** one row of icons, no names - the shortest menu there is */
+    STRIP("strip", "Strip"),
     ;
+
+    /** the shapes that are drawn as a card, as opposed to the ring */
+    val isCard: Boolean get() = this != RADIAL
+
+    /** only the list has room for names */
+    val hasLabels: Boolean get() = this == LIST
 
     companion object {
         fun from(key: String?): MenuLayout = entries.firstOrNull { it.key == key } ?: LIST
@@ -53,14 +68,32 @@ enum class MenuLayout(val key: String, val title: String) {
 }
 
 /** What the menu and the icon do when they appear. */
-enum class MenuAnimation(val key: String, val title: String) {
-    SCALE("scale", "Scale"),
-    FADE("fade", "Fade"),
-    SLIDE("slide", "Slide"),
+enum class MenuAnimation(val key: String, val title: String, val detail: String) {
+    SCALE("scale", "Scale", "Grows out of the icon with a spring."),
+    FADE("fade", "Fade", "Just appears. The quietest of the four."),
+    SLIDE("slide", "Slide", "Slides out of the icon towards the middle of the screen."),
+    DROP("drop", "Drop", "Falls the last few pixels and settles, like a sheet being laid down."),
     ;
 
     companion object {
         fun from(key: String?): MenuAnimation = entries.firstOrNull { it.key == key } ?: SCALE
+    }
+}
+
+/** What the menu is made of: the plate colour and the glyph colour. */
+enum class MenuLook(val key: String, val title: String) {
+    /** dark translucent plate, white glyphs - the default, works over anything */
+    DARK("dark", "Dark"),
+
+    /** light plate, dark glyphs - for a bright page */
+    LIGHT("light", "Light"),
+
+    /** almost see-through dark plate, frosted */
+    GLASS("glass", "Glass"),
+    ;
+
+    companion object {
+        fun from(key: String?): MenuLook = entries.firstOrNull { it.key == key } ?: DARK
     }
 }
 
@@ -93,6 +126,7 @@ data class Prefs(
     /** list only: draw the label next to the icon, or the icon alone */
     val menuText: Boolean = true,
     val menuAnimation: MenuAnimation = MenuAnimation.SCALE,
+    val menuLook: MenuLook = MenuLook.DARK,
     val slots: List<Slot> = defaultSlots(),
     val penActions: Map<String, Slot> = emptyMap(),
     val exemptPalm: List<String> = emptyList(),
@@ -105,7 +139,11 @@ data class Prefs(
     val mapped: Int get() = Gesture.entries.count { (penActions[it.key]?.type ?: "").isNotEmpty() }
 
     companion object {
-        const val SLOT_COUNT = 5
+        /**
+         * Eight, not five: the ring asks for more entries than a card does, and the
+         * slots are what fills it.
+         */
+        const val SLOT_COUNT = 8
 
         fun defaultSlots(): List<Slot> = List(SLOT_COUNT) { i ->
             if (i == 0) Slot(type = "screenshot", label = "Screenshot") else Slot()
@@ -160,6 +198,7 @@ object Store {
             .put("menuLayout", prefs.menuLayout.key)
             .put("menuText", prefs.menuText)
             .put("menuAnimation", prefs.menuAnimation.key)
+            .put("menuLook", prefs.menuLook.key)
             .put("slots", slotsJson(prefs.slots.take(Prefs.SLOT_COUNT)))
             .put("penActions", actions)
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
@@ -223,6 +262,7 @@ object Store {
             menuLayout = MenuLayout.from(json.optString("menuLayout")),
             menuText = json.optBoolean("menuText", true),
             menuAnimation = MenuAnimation.from(json.optString("menuAnimation")),
+            menuLook = MenuLook.from(json.optString("menuLook")),
             slots = slots.take(Prefs.SLOT_COUNT),
             penActions = actions,
             exemptPalm = parseList(json, "exemptPalm"),

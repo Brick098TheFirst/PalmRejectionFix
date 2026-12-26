@@ -172,41 +172,44 @@ lock screen are not always ready that early), and the app's own boot receiver st
 too - whichever gets there first wins and the other is a no-op. Opening the app is not
 part of getting the icon.
 
-**What appears:** a pen button at the middle of the **right** edge (side and vertical
-position are configurable in the app): a dark disc with a hairline ring and a white
-Material Symbols pen inside, because a black glyph on a translucent disc disappears on
-a dark page. It stays where it is - **it does not fade** - so it can be tapped with a
-finger as well as with the pen, at any time.
+**What appears:** a pen button where you put it - middle of the right edge to begin with:
+a dark disc with a hairline ring and a white Material Symbols pen inside. It stays where
+it is, it does not fade, and it is **pen only**.
 
-**Why it stays:** only the pen sends hover events, so an icon that hides when the pen
-leaves range can only be brought back by the pen. That makes it useless to a finger,
-which is the same complaint as "the button only works with the pen". If you want the old
-behaviour there is a switch for it - **Menu -> Hide when idle** - and then the icon
-fades ten seconds after the last pen activity and comes back on the next hover.
+**Pen only, deliberately.** Every window in the menu ignores fingers: `MotionEvent` tells
+a stylus from a hand by its tool type, so a finger on the icon does nothing - it does not
+open it, does not drag it, and does not make anything disappear. The touch is still
+swallowed, because an overlay window cannot hand a touch back to the app below; it is
+swallowed silently, which is the trade for a menu a resting hand cannot wreck.
 
 **The menu is a popup, and it does fade.** Ten seconds after the last interaction, or as
-soon as you tap the icon again or pick something. A touch **outside** the card no longer
-closes it - that used to make the card vanish the instant a finger reached for it; the
-touch now just restarts the timer.
+soon as you tap the icon again or pick something. A pen touch **outside** the card
+restarts that timer instead of closing it.
 
-**Where the icon sits is yours to set, and it is free.** Drag it: once the movement
-passes the touch slop the window follows your finger, and it stays exactly where you drop
-it - no edge snapping. The position is two fractions of the usable screen (`xFraction`,
+**Where the icon sits is yours to set, and it is free.** Drag it with the pen: once the
+movement passes the touch slop the window follows, and it stays exactly where you drop it
+- no edge snapping. The position is two fractions of the usable screen (`xFraction`,
 `yFraction`), which is also what the **Across** and **Down** sliders in **Menu** write, so
 a drag and a slider can never disagree. A press that does not move is still a tap, and the
-disc gives under the finger and springs back, which is the only feedback an overlay window
-can offer.
+disc gives under the pen and springs back.
 
-**Menu style: shape, labels, animation.** Five shortcuts, arranged the way you want:
+**Menu style: shape, look, animation.** **Eight** shortcuts, arranged the way you want:
 
 | Setting | Choices | What it changes |
 | --- | --- | --- |
-| Shape | **List**, **Ring** | a Material 3 card beside the icon, or one bubble per entry in a ring around it. The ring grows with the number of entries - it is not capped at five |
-| Labels | on / off | list only: the app's name beside its icon, or the icon alone. The ring is always icons, because there is no room for text in a 52dp bubble |
-| Animation | **Scale**, **Fade**, **Slide** | how it appears. Scale springs out of the icon; slide comes from the icon towards the middle of the screen; fade just appears |
+| Shape | **List**, **Ring**, **Grid**, **Strip** | a card with names, a ring of bubbles around the icon, a two-column card of icons, or a single row of icons. The ring grows with the number of entries and moves the icon aside when it would run off the screen, then slides it back |
+| Look | **Dark**, **Light**, **Glass** | what the plates are made of: dark and opaque, light with dark glyphs, or half see-through |
+| Labels | on / off | list only: the app's name beside its icon, or the icon alone |
+| Animation | **Scale**, **Fade**, **Slide**, **Drop** | scale springs out of the icon, slide comes from the icon towards the middle, drop settles the last few pixels, fade just appears |
 
-Ring or card, the entries are whatever the five slots hold: any installed app, plus
-Android's **Screenshot**, **Pen menu**, **Palm rejection**, and the key actions.
+**App icons are bare; system actions get a plate.** An app entry is drawn as the app's own
+icon with nothing behind it, because a dark disc under a colourful icon reads as a border.
+A system action has no icon of its own, so it gets a plate - the same size as an app icon,
+so the two sit together.
+
+Each of the eight entries can be an app **or a system action** - Screenshot, Pen menu, Palm
+rejection, or any key action: the menu used to take apps only, which made those impossible
+to put in it.
 
 **Screenshot is Android's screenshot now.** The entry (and a pen-button mapping to it)
 asks SystemUI for the normal screenshot, so the screen flashes, the thumbnail appears and
@@ -216,10 +219,9 @@ boot - no dialog, and `Settings -> Screenshot` says which one you are getting. I
 service is ever not connected, the action falls back to a root `screencap` saved through
 MediaStore: the same PNG, without the flash.
 
-**Touch, honestly:** an overlay window that accepts touches takes those touches from
-the app underneath, so the icon owns a 48dp square while it is visible. It hides ten
-seconds after the pen leaves precisely so that square is not there while you draw
-with a finger.
+**Touch, honestly:** an overlay window that accepts touches takes those touches from the
+app underneath, so the icon owns a 48dp square while it is visible and the menu owns
+whatever it is drawing. Fingers in that area do nothing at all, by design.
 
 **Insets:** the app is edge-to-edge (`targetSdk` 35+ forces it on every modern
 ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawing`
@@ -384,7 +386,7 @@ Four icon-only destinations at the bottom, Material Symbols throughout:
 | --- | --- |
 | Palm rejection (hand) | the switch, pen type, how fast fingers come back, screen-off and docked-pen behaviour, live counters, app exceptions, reset |
 | Pen (stylus) | the four pen-button gestures (the cursor is chosen at install) |
-| Menu (grid) | the five floating-menu slots, the icon on/off, its edge and position |
+| Menu (grid) | the eight floating-menu entries, the icon on/off, its free position, and the menu's shape, look and animation |
 | Settings (cog) | theme (System/Light/Dark), Show touches, daemon log level, status, credits |
 
 The theme follows the system by default and can be forced either way; both palettes
@@ -566,7 +568,7 @@ in the config to whatever the pen and touchscreen actually are.
 | --- | --- |
 | a **superuser prompt** appears when the icon is used | the module installs the app and grants it root, so this only happens to a hand-installed copy or when Magisk's database was unreadable at install. Flash the module again - `customize.sh` writes the policy, and `service.sh` re-writes it on every boot |
 | the icon only appears **after opening the app** | the boot start failed; check `/data/adb/opensung/opensungd.log` for `could not start the hover service`, then `su -c 'am start-foreground-service -n dev.brick.opensung/dev.brick.opensung.overlay.HoverService'`. A reboot after flashing is required for the first start |
-| tapping the icon with a **finger** does nothing | the icon is there but the window refuses touches, which means the overlay app-op was granted to a *hand-installed* copy: reinstall from the module zip |
+| tapping the icon with a **finger** does nothing | that is the design: the menu is pen only. Use the pen, or map **Pen menu** to a pen-button gesture |
 | log says `no opensungd binary for ABI` | the module zip is incomplete / wrong ABI; reinstall |
 | log says `cannot set grab on …: Permission denied` | not running as root — check Magisk is active |
 | no `pen device:` line | the digitiser node is not present or is named unusually; run `opensungd -d` and set `pen_node` |
@@ -752,6 +754,9 @@ am broadcast -a dev.brick.opensung.HOVER -p dev.brick.opensung \
 
 This module was written with **AI assistance** — the research, the C daemon, the
 tests and this README were produced by an AI agent (Arena.ai Agent Mode) working
-from the hardware details above, and nothing in it is a copy of closed source.
+from the hardware details above, and nothing in it is a copy of closed source. The
+launcher icon is **generated artwork** (asked for by the user, made with an image model
+and keyed into the foreground/background layers the adaptive icon uses); `assets/icon-source.png`
+is the untouched output, so it can be re-exported or replaced.
 Everything is plain, readable source in this repository: read it before you flash
 it, and open an issue with the log if it misbehaves on your tablet.
