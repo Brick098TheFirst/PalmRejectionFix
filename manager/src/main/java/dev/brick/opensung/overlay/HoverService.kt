@@ -121,16 +121,22 @@ class HoverService : Service() {
     // --- icon -----------------------------------------------------------------
 
     /**
-     * The whole visibility rule, in one place: in range, or recently used.
-     * An open menu keeps its own window, so the icon stays out of the way until it
-     * closes and the timer starts again.
+     * The whole visibility rule, in one place: the pen is in range, or something
+     * happened in the last [HIDE_AFTER_MS]. "Something" is a hover event, a tap on the
+     * icon, or the menu closing - so pressing the button with the pen and then taking
+     * the pen away keeps it on screen for the full ten seconds before it fades.
+     *
+     * An open menu does not hide the icon any more: it used to be removed the moment
+     * it was tapped, which read as the button disappearing instantly. The menu is
+     * placed beside the icon, so both can be on screen.
      */
     private fun updateIcon(now: Long) {
-        if (overlay.menuVisible) return
         val keep = penNear || (lastActivity > 0 && now - lastActivity < HIDE_AFTER_MS)
         if (keep) {
             if (!overlay.iconVisible) overlay.showIcon()
-        } else if (overlay.iconVisible) {
+        } else if (!overlay.menuVisible && overlay.iconVisible) {
+            // the menu owns the screen while it is open; once it closes, the rule
+            // above decides and this branch takes the icon away
             overlay.hideIcon()
         }
     }

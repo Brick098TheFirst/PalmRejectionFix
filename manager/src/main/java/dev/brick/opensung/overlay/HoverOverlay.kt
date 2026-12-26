@@ -91,12 +91,20 @@ class HoverOverlay(private val context: Context) {
         attachCutoutMode(params)
 
         view.setOnClickListener {
-            // the pen tapped the icon: open the menu where the icon is. The service
-            // is told, so taking the pen away straight afterwards does not hide the
-            // icon the instant the menu closes - any interaction restarts the timer.
+            // The pen tapped the icon: open the menu beside it. The icon is NOT
+            // removed here - it used to be, and that is what made the button vanish
+            // the instant it was pressed with the pen. The service is told about the
+            // tap, which restarts its ten-second timer, so pressing the icon and then
+            // lifting the pen leaves the button on screen for the full ten seconds.
             onIconTapped?.invoke()
-            hideIcon()
-            showMenu()
+            // tapping it again closes the menu: the icon is a toggle, which is also
+            // the only way to dismiss the menu with the pen without picking anything
+            if (menuVisible) {
+                hideMenu()
+                onMenuClosed?.invoke()
+            } else {
+                showMenu()
+            }
         }
         iconView = view
         iconParams = params
@@ -268,6 +276,9 @@ class HoverOverlay(private val context: Context) {
         }
         row.setOnClickListener {
             hideMenu()
+            // closing by picking something is an interaction like any other, so the
+            // icon gets its ten seconds from here too
+            onMenuClosed?.invoke()
             onAction?.invoke(slot)
         }
         return row
