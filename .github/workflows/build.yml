@@ -1,448 +1,47 @@
-# Canonical copy of .github/workflows/build.yml.
-#
-# GitHub forbids the app that this repo is developed with from writing workflow
-# files, so the real workflow is pasted in by hand. This copy is what gets
-# pasted: if the two ever differ, this file is the one that works.
-#
-name: Build
-
-# Every push and pull request: run the daemon logic tests, cross compile both
-# Android ABIs, build the companion app (opensung manager) and pack one flashable
-# Magisk module that contains both.
-#
-# Publishing a release: run this workflow by hand with "release" ticked, or push
-# a v* tag. Either way the release carries two assets:
-#   opensung-<version>.zip            the module (with the app inside it)
-#   opensung-manager-<version>.apk    the app on its own, for sideloading
-#
-# Artifacts are uploaded as module *contents*, not as the packed zip: GitHub
-# always wraps artifacts in a zip of its own, so uploading the zip would hand out
-# a zip-in-a-zip and Magisk would say "not a valid Magisk module".
+name: Build APK
 
 on:
-  push:
-    branches: ['**']
-    tags: ['v*']
-  pull_request:
-  # Run by hand to publish a release for the version in module.prop.
   workflow_dispatch:
-    inputs:
-      release:
-        description: 'Publish a release for the version in module.prop'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  ZIG_VERSION: 0.17.1
-  # Android toolchain for the app. Compose 1.13 (2026.12 BOM) refuses to build
-  # below compileSdk 37.1, which needs AGP 9, which needs Gradle 9 and JDK 17+.
-  GRADLE_VERSION: 9.9.4
-  COMPILE_SDK: '37.1'
-  # the app is signed with this keystore; add the same file as an Actions secret
-  # (ANDROID_KEYSTORE_B64, plus ANDROID_KEYSTORE_PASS) to keep the signature
-  # stable between builds, otherwise a fresh key is generated per run and the
-  # installer has to uninstall before it can update the app
-  KEYSTORE_ALIAS: opensung
-
 jobs:
   build:
-    name: Tests and module zip
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # zig's PyPI wheel is a self-contained compiler; unpacking it avoids both
-      # a third-party action and any dependency on distro zig versions.
-      - name: Install zig ${{ env.ZIG_VERSION }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/zig"
-          python3 -m pip download --no-deps --quiet "ziglang==${ZIG_VERSION}" -d "$RUNNER_TEMP/wheel"
-          # python's zipfile does not restore unix modes, so the compiler comes
-          # out of the wheel non-executable; it has to be chmod'ed explicitly
-          python3 -m zipfile -e "$RUNNER_TEMP"/wheel/ziglang-*.whl "$RUNNER_TEMP/zig"
-          chmod 755 "$RUNNER_TEMP/zig/ziglang/zig"
-          echo "ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
-          test -x "$RUNNER_TEMP/zig/ziglang/zig"
-          "$RUNNER_TEMP/zig/ziglang/zig" version
-
-      - name: Fail on warnings
-        run: |
-          $ZIG cc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -o /tmp/logic tests/test_logic.c
-          $ZIG cc -std=gnu11 -O2 -Wall -Wextra -Werror -target aarch64-linux-musl \
-            -static -fno-pie -no-pie -o /tmp/opensungd src/opensungd.c
-
-      - name: Logic tests, cross compile, package
-        run: ./build.sh
-
-      - name: Check binaries and zip
-        run: |
-          python3 - <<'PY'
-          import glob, struct, sys, zipfile
-
-          def elf(path):
-              d = open(path, 'rb').read()
-              if d[:4] != b'\x7fELF':
-                  sys.exit(f'{path}: not an ELF file')
-              elfclass = d[4]
-              e_type = struct.unpack('<H', d[16:18])[0]
-              e_machine = struct.unpack('<H', d[18:20])[0]
-              if elfclass == 2:
-                  phoff = struct.unpack('<Q', d[32:40])[0]
-                  phentsize = struct.unpack('<H', d[54:56])[0]
-                  phnum = struct.unpack('<H', d[56:58])[0]
-              else:
-                  phoff = struct.unpack('<I', d[28:32])[0]
-                  phentsize = struct.unpack('<H', d[42:44])[0]
-                  phnum = struct.unpack('<H', d[44:46])[0]
-              phdrs = [struct.unpack('<I', d[phoff + i * phentsize: phoff + i * phentsize + 4])[0]
-                       for i in range(phnum)]
-              return elfclass, e_type, e_machine, (3 in phdrs)
-
-          expected = {
-              'bin/arm64-v8a/opensungd': (2, 183),
-              'bin/armeabi-v7a/opensungd': (1, 40),
-          }
-          for path, (want_class, want_machine) in expected.items():
-              elfclass, e_type, machine, has_interp = elf(path)
-              assert elfclass == want_class, f'{path}: ELF class {elfclass}'
-              assert machine == want_machine, f'{path}: machine {machine}'
-              assert e_type == 2, f'{path}: not a static executable (e_type {e_type})'
-              assert not has_interp, f'{path}: has a dynamic loader'
-              print(f'ok {path}: static ELF{32 if elfclass == 1 else 64}, machine {machine}')
-
-          zips = glob.glob('opensung-*.zip')
-          assert len(zips) == 1, f'expected one module zip, found {zips}'
-          with zipfile.ZipFile(zips[0]) as z:
-              names = set(z.namelist())
-              assert 'module.prop' in names, 'module.prop must be at the zip root'
-              for required in ('module.prop', 'service.sh', 'action.sh', 'uninstall.sh',
-                               'customize.sh', 'config/default.conf',
-                               'bin/arm64-v8a/opensungd', 'bin/armeabi-v7a/opensungd'):
-                  assert required in names, f'{zips[0]} is missing {required}'
-              for info in z.infolist():
-                  if info.filename.endswith('.sh') or '/opensungd' in info.filename:
-                      assert (info.external_attr >> 16) & 0o111, f'{info.filename} is not executable'
-              if 'app/opensung-manager.apk' in names:
-                  print('ok app/opensung-manager.apk is inside the module')
-              else:
-                  print('note: no app in this build (palm rejection only)')
-          print(f'ok {zips[0]}: {len(names)} entries, module files present and executable')
-          PY
-
-  app:
-    name: Companion app (APK)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      # Until manager/ exists the app steps are skipped instead of failed, so
-      # the module keeps building on its own.
-      - name: Is there an app to build?
-        id: check
-        run: |
-          if [ -f manager/settings.gradle.kts ] || [ -f manager/build.gradle.kts ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "manager/ found: building opensung manager"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::no manager/ project in this commit - skipping the app build"
-          fi
-
-      - name: Set up JDK 21
-        if: steps.check.outputs.present == 'true'
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "17"
 
-      - name: Install Android SDK platform ${{ env.COMPILE_SDK }}
-        if: steps.check.outputs.present == 'true'
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install NDK, CMake and ccache
         run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK/build-tools" >> "$GITHUB_PATH"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-${COMPILE_SDK}" \
-            "platform-tools" >/dev/null
-          # apksigner and zipalign live in build-tools: take the newest 3x.y offered
-          BT_PKG=$("$SDK/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null \
-            | grep -oE 'build-tools;3[0-9][^ |]*' | sort -uV | tail -1 || true)
-          if [ -n "${BT_PKG:-}" ]; then
-            echo "installing $BT_PKG"
-            "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "$BT_PKG" >/dev/null
-          fi
-          ls "$SDK/platforms"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1" >/dev/null
+          command -v ccache >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
 
-      - name: Set up Gradle ${{ env.GRADLE_VERSION }}
-        if: steps.check.outputs.present == 'true'
-        uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v6
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          path: .ccache
+          key: ccache-debug-${{ github.run_id }}
+          restore-keys: ccache-debug-
 
-      # A stable signing key matters: a new key per build means the module has
-      # to uninstall the app before it can update it. Add ANDROID_KEYSTORE_B64
-      # (base64 of a .jks) and ANDROID_KEYSTORE_PASS as repository secrets to
-      # keep one identity; without them a throwaway key is generated per run.
-      - name: Signing key
-        if: steps.check.outputs.present == 'true'
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/keys"
-          KS="$RUNNER_TEMP/keys/opensung.jks"
-          if [ -n "${KEYSTORE_B64:-}" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
-            PASS="${KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS is required with ANDROID_KEYSTORE_B64}"
-            echo "using the repository signing key"
-          else
-            PASS="opensung-ci"
-            keytool -genkeypair -v -keystore "$KS" -storepass "$PASS" -keypass "$PASS" \
-              -alias "$KEYSTORE_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=opensung, O=opensung, C=GB" >/dev/null 2>&1
-            echo "::warning::no ANDROID_KEYSTORE_B64 secret - signing with a throwaway key, so the APK signature changes every build and the module reinstalls the app from scratch each time (settings live in /data/adb/opensung and are kept)"
-          fi
-          echo "KEYSTORE=$KS" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+      - name: Build GitHub debug APK
+        run: ./gradlew -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.daemon.jvmargs=-Xmx4g --parallel assembleGithubDebug
 
-      - name: Build the APK
-        if: steps.check.outputs.present == 'true'
-        run: |
-          set -euo pipefail
-          VERSION=$(sed -n 's/^version=//p' module.prop)
-          VERSION_CODE=$(sed -n 's/^versionCode=//p' module.prop)
-          cd manager
-          gradle --no-daemon --console=plain assembleRelease \
-            -PversionName="$VERSION" -PversionCode="$VERSION_CODE" 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
-            # turn Kotlin/Gradle errors into annotations: the raw runner log is not
-            # reachable from every client, annotations are
-            grep -E '^(e: |.*error: |FAILURE: )' "$RUNNER_TEMP/gradle.log" | head -20 | while IFS= read -r line; do
-              echo "::error::${line//$'\n'/ }"
-            done
-            exit 1
-          }
-
-      - name: Align and sign
-        if: steps.check.outputs.present == 'true'
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT}"
-          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-          UNSIGNED=$(ls -1 manager/build/outputs/apk/release/*-unsigned.apk manager/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
-          [ -n "$UNSIGNED" ] || { echo "::error::no APK produced"; exit 1; }
-          VERSION=$(sed -n 's/^version=//p' module.prop)
-          mkdir -p out
-          "$BT/zipalign" -p -f 4 "$UNSIGNED" out/aligned.apk
-          "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYSTORE_PASS" \
-            --key-pass "pass:$KEYSTORE_PASS" --ks-key-alias "$KEYSTORE_ALIAS" \
-            --out "out/opensung-manager-${VERSION}.apk" out/aligned.apk
-          "$BT/apksigner" verify --print-certs "out/opensung-manager-${VERSION}.apk" | head -5
-          mkdir -p app
-          cp -f "out/opensung-manager-${VERSION}.apk" app/opensung-manager.apk
-          ls -l out app
-
-      - name: Upload the APK
-        if: steps.check.outputs.present == 'true'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: opensung-manager
-          path: |
-            out/*.apk
-            app/opensung-manager.apk
+          name: sponka-debug-apk
+          path: app/build/outputs/apk/github/debug/*.apk
           if-no-files-found: error
-          retention-days: 30
-
-  package:
-    name: Module with the app inside
-    needs: app
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install zig ${{ env.ZIG_VERSION }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/zig"
-          python3 -m pip download --no-deps --quiet "ziglang==${ZIG_VERSION}" -d "$RUNNER_TEMP/wheel"
-          python3 -m zipfile -e "$RUNNER_TEMP"/wheel/ziglang-*.whl "$RUNNER_TEMP/zig"
-          chmod 755 "$RUNNER_TEMP/zig/ziglang/zig"
-          echo "ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
-
-      - name: Fetch the APK (if this commit has one)
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: opensung-manager
-          path: app-artifact
-
-      - name: Stage the APK for the module
-        run: |
-          set -euo pipefail
-          if [ -f app-artifact/app/opensung-manager.apk ]; then
-            mkdir -p app
-            cp -f app-artifact/app/opensung-manager.apk app/opensung-manager.apk
-            echo "app: $(wc -c < app/opensung-manager.apk) bytes"
-          else
-            echo "app: none in this commit"
-          fi
-
-      - name: Build the module
-        run: ./build.sh
-
-      - name: Read module version
-        run: |
-          echo "MODULE_VERSION=$(sed -n 's/^version=//p' module.prop)" >> "$GITHUB_ENV"
-
-      - name: Verify the zip
-        run: |
-          python3 - <<'PY'
-          import glob, sys, zipfile
-          z = glob.glob('opensung-*.zip')[0]
-          with zipfile.ZipFile(z) as f:
-              names = set(f.namelist())
-              for required in ('module.prop', 'service.sh', 'action.sh', 'uninstall.sh',
-                               'customize.sh', 'config/default.conf',
-                               'bin/arm64-v8a/opensungd', 'bin/armeabi-v7a/opensungd'):
-                  assert required in names, f'{z} is missing {required}'
-              print(f'ok {z}: {len(names)} entries')
-              print('app inside:', 'app/opensung-manager.apk' in names)
-          PY
-
-      # Keep this list in sync with the file list in build.sh.
-      - name: Upload module contents
-        uses: actions/upload-artifact@v4
-        with:
-          name: opensung-module-${{ env.MODULE_VERSION }}
-          path: |
-            module.prop
-            service.sh
-            action.sh
-            uninstall.sh
-            customize.sh
-            config/default.conf
-            bin/arm64-v8a/opensungd
-            bin/armeabi-v7a/opensungd
-            app/opensung-manager.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload the packed zip
-        uses: actions/upload-artifact@v4
-        with:
-          name: opensung-zip-${{ env.MODULE_VERSION }}
-          path: opensung-*.zip
-          retention-days: 30
-
-      - name: Download instructions
-        run: |
-          {
-            echo "### opensung ${MODULE_VERSION}"
-            echo
-            echo "Flash \`opensung-${MODULE_VERSION}.zip\` in the Magisk app"
-            echo "(**Modules -> Install from storage**). The companion app is inside it"
-            echo "and is installed on the first boot."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  release:
-    name: Publish release
-    # a v* tag publishes automatically; running the workflow by hand with
-    # "release" ticked publishes module.prop's version and creates the tag
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release == true
-    needs: [build, package]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Read module version
-        run: |
-          echo "MODULE_VERSION=$(sed -n 's/^version=//p' module.prop)" >> "$GITHUB_ENV"
-
-      - name: Download module contents
-        uses: actions/download-artifact@v4
-        with:
-          name: opensung-module-${{ env.MODULE_VERSION }}
-          path: dist
-
-      - name: Download the APK
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: opensung-manager
-          path: dist-app
-
-      # artifact extraction loses unix modes, so restore them before packing the
-      # release asset (release assets are served raw: no wrapper zip)
-      - name: Pack the release assets
-        run: |
-          set -euo pipefail
-          cd dist
-          chmod 755 service.sh action.sh uninstall.sh customize.sh bin/*/opensungd
-          MEMBERS="module.prop service.sh action.sh uninstall.sh customize.sh config bin"
-          if [ -f app/opensung-manager.apk ]; then
-            MEMBERS="$MEMBERS app"
-          fi
-          zip -q -r "../opensung-${MODULE_VERSION}.zip" $MEMBERS
-          ls -l "../opensung-${MODULE_VERSION}.zip"
-          cd ..
-          if [ -f "dist-app/out/opensung-manager-${MODULE_VERSION}.apk" ]; then
-            cp "dist-app/out/opensung-manager-${MODULE_VERSION}.apk" .
-          elif [ -f dist-app/app/opensung-manager.apk ]; then
-            cp dist-app/app/opensung-manager.apk "opensung-manager-${MODULE_VERSION}.apk"
-          fi
-          ls -l *.zip *.apk 2>/dev/null || true
-
-      - name: Create or update the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          # tagged push: use the tag. Manual run: use module.prop's version, so a
-          # version bump plus one click is all a release needs.
-          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            TAG="$REF_TAG"
-          else
-            TAG="v${MODULE_VERSION}"
-            if ! git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1; then
-              git tag "$TAG"
-              git push origin "$TAG"
-            fi
-          fi
-          ASSETS="opensung-${MODULE_VERSION}.zip"
-          if [ -f "opensung-manager-${MODULE_VERSION}.apk" ]; then
-            ASSETS="$ASSETS opensung-manager-${MODULE_VERSION}.apk"
-          fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $TAG exists, uploading the assets to it"
-            gh release upload "$TAG" $ASSETS --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" $ASSETS --title "opensung ${MODULE_VERSION}" \
-              --generate-notes --repo "$GITHUB_REPOSITORY"
-          fi
-          {
-            echo "### Published \`$TAG\`"
-            echo
-            echo "* \`opensung-${MODULE_VERSION}.zip\` - flash this in Magisk (app included)"
-            [ -f "opensung-manager-${MODULE_VERSION}.apk" ] && \
-              echo "* \`opensung-manager-${MODULE_VERSION}.apk\` - the app on its own"
-          } >> "$GITHUB_STEP_SUMMARY"
+          retention-days: 7
