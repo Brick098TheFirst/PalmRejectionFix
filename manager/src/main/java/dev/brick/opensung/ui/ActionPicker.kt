@@ -35,6 +35,16 @@ fun ActionPicker(
                 detail = if (current.type == "screenshot") "Selected" else null,
                 onClick = { onPick(Slot(type = "screenshot", label = "Screenshot")) },
             )
+            NavRow(
+                title = "Pen menu",
+                detail = if (current.type == "menu") "Selected" else "Open or close the icon's menu",
+                onClick = { onPick(Slot(type = "menu", label = "Pen menu")) },
+            )
+            NavRow(
+                title = "Palm rejection",
+                detail = if (current.type == "palm") "Selected" else "Turn the whole feature on or off",
+                onClick = { onPick(Slot(type = "palm", label = "Palm rejection")) },
+            )
             PenButton.KEYS.forEach { (key, title, _) ->
                 NavRow(
                     title = title,

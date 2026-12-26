@@ -13,6 +13,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -22,21 +23,21 @@ import android.widget.TextView
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Slot
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Everything that touches the WindowManager lives here.
  *
- * Two windows, never both visible:
+ * Two windows, and the icon stays while the menu is open (it is that menu's toggle):
  *  - the icon, a 48dp translucent disc at the left (or right) edge, vertically
- *    wherever the user put it;
+ *    wherever the user put it - by dragging it there, or with the sliders in the app;
  *  - the menu, a rounded Material 3 surface holding up to five shortcuts, which
- *    opens where the icon was and dismisses on an outside tap.
+ *    opens beside the icon and closes on a pick, on the icon, or on its own timer.
  *
- * They are only added while the pen is in range. That is the whole trick: an
- * overlay that is touchable costs the app underneath its touches in that square,
- * and while the pen hovers, fingers are already blocked by the daemon - so
- * showing the touchable window only then can never eat a finger tap or a stroke.
+ * An overlay that is touchable costs the app underneath its touches in that square, so
+ * the two windows are kept as small and as short-lived as they can be: the icon is 48dp
+ * and stays (a finger has to be able to find it), the menu is a popup and times out.
  */
 class HoverOverlay(private val context: Context) {
 
@@ -58,6 +59,15 @@ class HoverOverlay(private val context: Context) {
     var onMenuClosed: (() -> Unit)? = null
     /** The icon was tapped: the service restarts its hide timer from here. */
     var onIconTapped: (() -> Unit)? = null
+    /**
+     * The icon was dragged somewhere and dropped: edge and vertical fraction, the same
+     * two values the sliders in the app write, so a drag and a slider cannot disagree.
+     */
+    var onIconMoved: ((leftEdge: Boolean, verticalFraction: Float) -> Unit)? = null
+
+    /** True while the icon is under a finger: it must not fade out mid-drag. */
+    var iconDragging = false
+        private set
 
     fun update(newPrefs: Prefs) {
         prefs = newPrefs
@@ -106,12 +116,81 @@ class HoverOverlay(private val context: Context) {
                 showMenu()
             }
         }
+        attachDragHandler(view)
+
         iconView = view
         iconParams = params
         if (!safely { windowManager.addView(view, params) }) {
             iconView = null
             iconParams = null
         }
+    }
+
+    /**
+     * Drag the icon, drop it, and it stays there.
+     *
+     * The app has sliders for the edge and the vertical position, but placing a control
+     * by describing its position is exactly backwards - you want to move the thing. A
+     * drag updates the window live and commits on release; a tap is a tap (the click
+     * listener above), which is why a movement below the touch slop is not a drag.
+     */
+    private fun attachDragHandler(view: View) {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var originX = 0
+        var originY = 0
+
+        view.setOnTouchListener { touched, event ->
+            val params = iconParams ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    originX = params.x
+                    originY = params.y
+                    false
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!iconDragging && (abs(dx) > slop || abs(dy) > slop)) iconDragging = true
+                    if (!iconDragging) return@setOnTouchListener false
+                    val bounds = screenBounds()
+                    val size = dp(ICON_SIZE_DP)
+                    params.x = (originX + dx).roundToInt()
+                        .coerceIn(0, (bounds.width - size).coerceAtLeast(0))
+                    params.y = (originY + dy).roundToInt()
+                        .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+                    safely { windowManager.updateViewLayout(touched, params) }
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!iconDragging) return@setOnTouchListener false
+                    iconDragging = false
+                    commitIconPosition(params)
+                    // a drop is an interaction: the icon keeps its full ten seconds
+                    onIconTapped?.invoke()
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    /** Turn where the icon was dropped into the prefs the app shows and the daemon keeps. */
+    private fun commitIconPosition(params: WindowManager.LayoutParams) {
+        val bounds = screenBounds()
+        val size = dp(ICON_SIZE_DP)
+        val top = bounds.top + dp(8f)
+        val bottom = bounds.bottom - dp(8f) - size
+        val span = (bottom - top).coerceAtLeast(1)
+        val fraction = ((params.y - top).toFloat() / span).coerceIn(0f, 1f)
+        val leftEdge = params.x + size / 2 < bounds.width / 2
+        onIconMoved?.invoke(leftEdge, fraction)
     }
 
     fun hideIcon() {

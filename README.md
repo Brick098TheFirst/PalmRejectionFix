@@ -180,6 +180,12 @@ soon as you tap the icon again or pick something. A touch **outside** the card n
 closes it - that used to make the card vanish the instant a finger reached for it; the
 touch now just restarts the timer.
 
+**Where the icon sits is yours to set.** Drag it: once the movement passes the touch
+slop the window follows your finger, and the drop snaps it to the nearest edge and saves
+the position into `menu.json` - the same two values the **Edge** and **Position**
+controls in **Menu** write, so a drag and a slider can never disagree. A press that does
+not move is still a tap, so the menu toggle does not fight the drag.
+
 A Material 3 card opens next to it with up to five shortcuts: any installed app, plus
 a **Screenshot** action that uses root `screencap` and publishes through MediaStore, so
 it lands in `Pictures/Screenshots` and shows up in the gallery with no permission
@@ -271,16 +277,35 @@ if a pen sends something ambiguous.
 | Triple tap | three taps within `multi_gap_ms` |
 | Hold | press held for `hold_ms`, fires without waiting for the release |
 
-Each gesture can run an app, take a screenshot, or send a key: back, home, recent
-apps, notification shade, play/pause, next/previous track, volume up/down, power
-menu. The timing lives in the daemon because only it sees the raw evdev clock; the
-actions live in the app because launching things needs an app context.
+Each gesture can run an app, take a screenshot, **open or close the pen menu**, **turn
+palm rejection on or off**, or send a key: back, home, recent apps, notification shade,
+play/pause, next/previous track, volume up/down, power menu. The timing lives in the
+daemon because only it sees the raw evdev clock; the actions live in the app because
+launching things needs an app context.
+
+**Pen menu** is the one to map to *Hold*: the menu opens without aiming at the 48dp disc
+first, and a second hold closes it. **Palm rejection** flips the same `enabled` key as the
+Palm tab, the Quick Settings tile and Magisk's Action button, so none of the four can
+disagree - handy for a game or a drawing app that wants fingers for a minute.
 
 ### Quick Settings tile
 
 **Palm rejection** in the notification shade: one tap on, off, matching state either
 way. It flips the same `enabled` key through the same code path as the manager and
 the Magisk Action button, so none of the three can disagree.
+
+### Draw test
+
+**Pen → Draw test** checks the thing the module exists for, without guessing. Draw with
+the pen: the stroke follows, thicker where you press harder on an EMR pen. Then rest your
+hand on the screen while the pen hovers - nothing should appear, because the daemon has
+the touch node grabbed. A finger touch that does get through is drawn as a red dot and
+counted, and the page reads the hover state straight from the running service, so the
+count belongs to the moment it happened instead of to a timer. **Zero leaks is the
+pass.**
+
+It needs the hover service: with the icon not running, a finger cannot be judged against
+the pen, and the page says so instead of quietly reporting a clean zero.
 
 ### What the Palm tab controls
 

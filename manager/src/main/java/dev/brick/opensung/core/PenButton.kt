@@ -38,6 +38,22 @@ object PenButton {
                 if (command == null) null else if (Root.su(command).ok) null else "Action failed"
             }
 
+            // The daemon owns palm rejection, so this flips the same config key the
+            // Palm tab writes and restarts it - one switch, two places to reach it.
+            "palm" -> {
+                val wasOn = ModuleConfig.enabled()
+                if (!ModuleConfig.setEnabled(!wasOn, context.cacheDir)) {
+                    "Could not change palm rejection"
+                } else if (wasOn) {
+                    "Palm rejection off"
+                } else {
+                    "Palm rejection on"
+                }
+            }
+
+            // handled by HoverService, which is the only thing that owns the windows
+            "menu" -> null
+
             else -> null
         }
     }

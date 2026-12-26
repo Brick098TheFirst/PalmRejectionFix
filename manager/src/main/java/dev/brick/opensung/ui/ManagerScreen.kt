@@ -56,6 +56,7 @@ fun ManagerScreen(
     onOpenExceptions: () -> Unit,
     onReset: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
+    onOpenDrawTest: () -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
 ) {
@@ -111,6 +112,7 @@ fun ManagerScreen(
                     prefs = state.prefs,
                     state = state,
                     onEditGesture = onEditGesture,
+                    onOpenDrawTest = onOpenDrawTest,
                 )
 
                 Tab.MENU -> MenuTab(
