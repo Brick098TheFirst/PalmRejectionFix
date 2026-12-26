@@ -14,7 +14,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A screenshot taken with root `screencap`, published through MediaStore.
+ * A screenshot, the way the tablet already takes one.
+ *
+ * System first: [ScreenshotA11yService] asks SystemUI to run its own screenshot, so the
+ * screen flashes, the thumbnail appears and the file lands wherever the user configured
+ * screenshots to go - identical to pressing the hardware combination. Only when that
+ * service is not connected does this fall back to root `screencap` plus a MediaStore
+ * insert, which produces the same PNG without the system's animation.
+ *
+ * The root path:
  *
  * Why this way:
  *  - root screencap needs no per-shot permission prompt and works over any app;
@@ -24,8 +32,26 @@ import java.util.Locale
  */
 object Screenshot {
 
+    /** What happened, for the toast the caller shows. */
+    enum class Result { SYSTEM, SAVED, FAILED }
+
+    /**
+     * Take a screenshot: the system's own when the accessibility service is connected,
+     * a root capture otherwise.
+     */
+    fun capture(context: Context): Result {
+        if (ScreenshotA11yService.takeScreenshot()) return Result.SYSTEM
+        // the service may simply not be enabled yet (hand-installed APK, wiped setting);
+        // enabling it is a root write, so it is attempted once per failed shot
+        if (!ScreenshotA11yService.connected) {
+            ScreenshotA11yService.enable(context.cacheDir)
+            if (ScreenshotA11yService.takeScreenshot()) return Result.SYSTEM
+        }
+        return if (captureRoot(context) != null) Result.SAVED else Result.FAILED
+    }
+
     /** Returns the name of the saved file, or null on failure. */
-    fun capture(context: Context): String? {
+    fun captureRoot(context: Context): String? {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val name = "opensung-$stamp.png"
 

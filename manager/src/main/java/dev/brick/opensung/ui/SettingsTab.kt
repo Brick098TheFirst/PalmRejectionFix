@@ -51,6 +51,22 @@ fun SettingsTab(
             )
         }
 
+        SectionCard(title = "Screenshot") {
+            StatusRow(
+                "Screenshot action",
+                if (state.screenshotService) {
+                    "System screenshot (flash, thumbnail, editor)"
+                } else {
+                    "Root capture - the accessibility service is not connected"
+                },
+            )
+            Note(
+                "The menu's Screenshot entry and any pen-button screenshot use Android's " +
+                    "own screenshot. It needs the Opensung accessibility service, which the " +
+                    "module enables at install and at boot."
+            )
+        }
+
         SectionCard(title = "Status") {
             StatusRow("Palm rejection", state.palmSummary())
             StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")

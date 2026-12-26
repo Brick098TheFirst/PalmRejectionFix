@@ -27,6 +27,30 @@ LOCAL_TMP=${LOCAL_TMP:-/data/local/tmp}
 
 installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
 
+# The screenshot action asks SystemUI for the normal screenshot (flash, thumbnail,
+# editor), which only an accessibility service may do. The module enables ours through
+# root, appending to whatever the user already has, so no settings dialog ever appears.
+enable_screenshot_service() {
+    SVC=dev.brick.opensung/dev.brick.opensung.core.ScreenshotA11yService
+    CUR=$(settings get secure enabled_accessibility_services 2>/dev/null)
+    [ "$CUR" = "null" ] && CUR=
+    case ":$CUR:" in
+        *":$SVC:"*) ;;
+        *)
+            if [ -z "$CUR" ]; then
+                settings put secure enabled_accessibility_services "$SVC" 2>/dev/null
+            else
+                settings put secure enabled_accessibility_services "$CUR:$SVC" 2>/dev/null
+            fi
+            ;;
+    esac
+    settings put secure accessibility_enabled 1 2>/dev/null
+}
+
+app_version() {
+    dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/^ *versionCode=//p' | head -1 | cut -d' ' -f1
+}
+
 # Install the app from here, while the module is being flashed, and not at boot:
 # the installer already runs as root with the package manager up, so this is the
 # one moment where the install reliably works. `-g` grants every runtime
@@ -35,21 +59,42 @@ installed() { pm list packages 2>/dev/null | grep -qx "package:$APP_PKG"; }
 #
 # The APK is copied to /data/local/tmp first: installing straight out of /data/adb
 # fails on ROMs where pm refuses a package whose SELinux label it does not expect.
+# Installing the app must *update* it, not require the user to uninstall it first.
+#
+# Two things get in the way. A running app cannot be replaced when the new build is
+# signed with another key (every CI build is, without a keystore secret), so the running
+# copy has to be stopped and removed; and `pm install` can succeed while the package
+# manager keeps the old versionCode, which looks exactly like "the flash did nothing".
+# So: try, verify against the versionCode this module was built with, and only then
+# declare success.
 install_app() {
     SRC="$MODPATH/app/$APK_NAME"
     [ -f "$SRC" ] || return 1
     TMP=$LOCAL_TMP/$APK_NAME
     cp -f "$SRC" "$TMP" 2>/dev/null || return 1
     chmod 644 "$TMP" 2>/dev/null
+
+    WANT=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -1)
+    am force-stop "$APP_PKG" >/dev/null 2>&1
     pm install -r -g "$TMP" >/dev/null 2>&1
-    if ! installed; then
+
+    GOT=$(app_version)
+    if [ -z "$GOT" ] || { [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; }; then
         # a build signed with a different key cannot update in place; the app keeps
         # nothing of value in its own storage (settings live in /data/adb/opensung)
         pm uninstall "$APP_PKG" >/dev/null 2>&1
         pm install -r -g "$TMP" >/dev/null 2>&1
+        GOT=$(app_version)
     fi
     rm -f "$TMP"
-    installed
+
+    installed || return 1
+    if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then
+        ui_print "! the app on the tablet reports versionCode ${GOT:-?}, this module built $WANT"
+        ui_print "  (install it from app/opensung-manager.apk, or press Action in Magisk)"
+    fi
+    enable_screenshot_service
+    return 0
 }
 
 # --- root for the app ---------------------------------------------------------

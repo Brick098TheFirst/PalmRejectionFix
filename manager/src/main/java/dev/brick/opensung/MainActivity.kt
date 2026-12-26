@@ -17,10 +17,12 @@ import androidx.lifecycle.lifecycleScope
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Cursor
+import dev.brick.opensung.core.Daemon
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
+import dev.brick.opensung.core.ScreenshotA11yService
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
 import dev.brick.opensung.overlay.HoverService
@@ -69,8 +71,12 @@ class MainActivity : ComponentActivity() {
                     onTogglePalmRejection = ::setPalmRejection,
                     onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
                     onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
-                    onEdge = { left -> savePrefs(state.prefs.copy(leftEdge = left)) },
-                    onPosition = { fraction -> savePrefs(state.prefs.copy(verticalFraction = fraction)) },
+                    onPosition = { x, y ->
+                        savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
+                    },
+                    onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
+                    onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
+                    onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
                     onSlotClick = ::openPicker,
                     onClearSlot = ::clearSlot,
                     onRefresh = { refresh() },
@@ -81,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     onReset = ::resetConfig,
                     onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
                     onOpenDrawTest = { screen = Screen.DrawTest },
+                    onFixFingers = ::fixFingers,
                     onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                     onShowTouches = ::setShowTouches,
                 )
@@ -149,6 +156,35 @@ class MainActivity : ComponentActivity() {
 
     // --- state ----------------------------------------------------------------
 
+    /**
+     * The screenshot action needs the Opensung accessibility service connected; the module
+     * enables it at install and at boot, and this closes the gap for a hand-installed APK
+     * or after the user cleared accessibility settings.
+     */
+    private fun screenshotService(): Boolean {
+        if (ScreenshotA11yService.connected) return true
+        ScreenshotA11yService.enable(cacheDir)
+        return ScreenshotA11yService.connected
+    }
+
+    /**
+     * "The hand stopped working": the daemon may still be holding the touchscreen. Killing
+     * it closes the grabbed device - the kernel releases the grab - and the Action script
+     * starts it again. Root work, so off the main thread; the toast is the receipt.
+     */
+    private fun fixFingers() {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { Daemon.restart() }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) "Palm rejection restarted - fingers should work" else
+                    "Could not restart the daemon - see Settings -> Status",
+                Toast.LENGTH_LONG,
+            ).show()
+            refresh()
+        }
+    }
+
     private fun refresh() {
         lifecycleScope.launch {
             val fresh = withContext(Dispatchers.IO) {
@@ -169,6 +205,7 @@ class MainActivity : ComponentActivity() {
                     showTouches = cursor.showTouches,
                     penFiles = cursor.penFiles,
                     appVersion = BuildConfig.VERSION_NAME,
+                    screenshotService = screenshotService(),
                 )
             }
             state = fresh

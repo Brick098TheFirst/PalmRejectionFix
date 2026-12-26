@@ -28,6 +28,8 @@ ICONS = {
     "ic_restart": "restart_alt",
     "ic_touch": "touch_app",
     "ic_pen": "edit",
+    "ic_screenshot": "screenshot_monitor",
+    "ic_keyboard": "keyboard",
 }
 
 OUT = Path(__file__).resolve().parent.parent / "manager/src/main/res/drawable"

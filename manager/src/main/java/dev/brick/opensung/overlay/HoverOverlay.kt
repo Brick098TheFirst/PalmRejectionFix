@@ -2,42 +2,51 @@ package dev.brick.opensung.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.content.res.ColorStateList
 import android.os.Build
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import dev.brick.opensung.core.AppEntry
+import dev.brick.opensung.R
+import dev.brick.opensung.core.Apps
+import dev.brick.opensung.core.MenuAnimation
+import dev.brick.opensung.core.MenuLayout
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Slot
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Everything that touches the WindowManager lives here.
  *
- * Two windows, and the icon stays while the menu is open (it is that menu's toggle):
- *  - the icon, a 48dp translucent disc at the left (or right) edge, vertically
- *    wherever the user put it - by dragging it there, or with the sliders in the app;
- *  - the menu, a rounded Material 3 surface holding up to five shortcuts, which
- *    opens beside the icon and closes on a pick, on the icon, or on its own timer.
+ * The icon: a 48dp translucent disc, draggable anywhere on screen, and it stays (a finger
+ * has to be able to find it).
  *
- * An overlay that is touchable costs the app underneath its touches in that square, so
- * the two windows are kept as small and as short-lived as they can be: the icon is 48dp
- * and stays (a finger has to be able to find it), the menu is a popup and times out.
+ * The menu, in one of two shapes:
+ *  - **list**, a Material 3 card beside the icon, with labels or icons alone;
+ *  - **ring**, one small window per entry arranged around the icon. One window per entry
+ *    matters: a single big window would eat every touch in its square, corners included,
+ *    while a ring of 56dp windows only takes what it shows.
+ *
+ * Every appearance is animated - scale, fade or slide - because a control that pops into
+ * existence reads as a glitch, and this one appears under a pen.
  */
 class HoverOverlay(private val context: Context) {
 
@@ -55,15 +64,18 @@ class HoverOverlay(private val context: Context) {
     private var menuView: View? = null
     private var menuParams: WindowManager.LayoutParams? = null
 
+    /** The ring: one window per entry, in slot order. */
+    private val ring = ArrayList<Pair<View, WindowManager.LayoutParams>>()
+
     var onAction: ((Slot) -> Unit)? = null
     var onMenuClosed: (() -> Unit)? = null
-    /** The icon was tapped: the service restarts its hide timer from here. */
+    /** The icon was tapped or dropped: the service restarts its hide timer from here. */
     var onIconTapped: (() -> Unit)? = null
     /**
-     * The icon was dragged somewhere and dropped: edge and vertical fraction, the same
-     * two values the sliders in the app write, so a drag and a slider cannot disagree.
+     * The icon was dragged somewhere and dropped: position as two fractions of the usable
+     * screen, the same values the sliders in the app write.
      */
-    var onIconMoved: ((leftEdge: Boolean, verticalFraction: Float) -> Unit)? = null
+    var onIconMoved: ((xFraction: Float, yFraction: Float) -> Unit)? = null
 
     /** True while the icon is under a finger: it must not fade out mid-drag. */
     var iconDragging = false
@@ -72,15 +84,16 @@ class HoverOverlay(private val context: Context) {
     fun update(newPrefs: Prefs) {
         prefs = newPrefs
         // reposition a visible icon immediately
-        if (iconView != null) {
-            val params = iconParams ?: return
+        val view = iconView
+        val params = iconParams
+        if (view != null && params != null) {
             applyIconPosition(params)
-            safely { windowManager.updateViewLayout(iconView, params) }
+            safely { windowManager.updateViewLayout(view, params) }
         }
     }
 
     val iconVisible: Boolean get() = iconView != null
-    val menuVisible: Boolean get() = menuView != null
+    val menuVisible: Boolean get() = menuView != null || ring.isNotEmpty()
 
     // --- icon ---------------------------------------------------------------
 
@@ -101,14 +114,10 @@ class HoverOverlay(private val context: Context) {
         attachCutoutMode(params)
 
         view.setOnClickListener {
-            // The pen tapped the icon: open the menu beside it. The icon is NOT
-            // removed here - it used to be, and that is what made the button vanish
-            // the instant it was pressed with the pen. The service is told about the
-            // tap, which restarts its ten-second timer, so pressing the icon and then
-            // lifting the pen leaves the button on screen for the full ten seconds.
+            // The pen tapped the icon: open the menu beside it. The icon is NOT removed
+            // here - it is that menu's toggle, which is also the only way to dismiss the
+            // menu without picking anything.
             onIconTapped?.invoke()
-            // tapping it again closes the menu: the icon is a toggle, which is also
-            // the only way to dismiss the menu with the pen without picking anything
             if (menuVisible) {
                 hideMenu()
                 onMenuClosed?.invoke()
@@ -126,14 +135,53 @@ class HoverOverlay(private val context: Context) {
         }
     }
 
+    fun hideIcon() {
+        val view = iconView ?: return
+        safely { windowManager.removeViewImmediate(view) }
+        iconView = null
+        iconParams = null
+    }
+
+    /**
+     * Where the icon lives: two fractions of the usable area, so a drag, a slider and a
+     * rotation all agree. 0 is the left/top edge, 1 the right/bottom one.
+     */
+    private fun applyIconPosition(params: WindowManager.LayoutParams) {
+        val bounds = screenBounds()
+        val size = dp(ICON_SIZE_DP)
+        val margin = dp(EDGE_MARGIN_DP)
+        val minX = margin
+        val maxX = (bounds.width - size - margin).coerceAtLeast(minX)
+        val minY = bounds.top + margin
+        val maxY = (bounds.bottom - size - margin).coerceAtLeast(minY)
+
+        params.x = minX + ((maxX - minX) * prefs.xFraction.coerceIn(0f, 1f)).roundToInt()
+        params.y = minY + ((maxY - minY) * prefs.yFraction.coerceIn(0f, 1f)).roundToInt()
+    }
+
+    /** The icon's centre in screen coordinates, whether or not it is on screen. */
+    private fun iconCentre(): Pair<Int, Int> {
+        val bounds = screenBounds()
+        val size = dp(ICON_SIZE_DP)
+        val params = iconParams
+        if (params != null) return (params.x + size / 2) to (params.y + size / 2)
+
+        val margin = dp(EDGE_MARGIN_DP)
+        val x = margin + ((bounds.width - size - 2 * margin).coerceAtLeast(0) *
+            prefs.xFraction.coerceIn(0f, 1f)).roundToInt() + size / 2
+        val y = bounds.top + margin + ((bounds.bottom - bounds.top - size - 2 * margin)
+            .coerceAtLeast(0) * prefs.yFraction.coerceIn(0f, 1f)).roundToInt() + size / 2
+        return x to y
+    }
+
     /**
      * Drag the icon, drop it, and it stays there.
      *
-     * The app has sliders for the edge and the vertical position, but placing a control
-     * by describing its position is exactly backwards - you want to move the thing. A
-     * drag updates the window live and commits on release; a tap is a tap (the click
-     * listener above), which is why a movement below the touch slop is not a drag.
+     * A movement past the touch slop is a drag, anything shorter is a tap (the click
+     * listener above), and the press itself gives a little: the disc shrinks under the
+     * finger and springs back, which is the only feedback an overlay window can give.
      */
+    @SuppressLint("ClickableViewAccessibility")
     private fun attachDragHandler(view: View) {
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         var downX = 0f
@@ -149,16 +197,23 @@ class HoverOverlay(private val context: Context) {
                     downY = event.rawY
                     originX = params.x
                     originY = params.y
+                    touched.animate().scaleX(0.9f).scaleY(0.9f)
+                        .setDuration(90).start()
                     false
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (!iconDragging && (abs(dx) > slop || abs(dy) > slop)) iconDragging = true
+                    if (!iconDragging && (abs(dx) > slop || abs(dy) > slop)) {
+                        iconDragging = true
+                        touched.animate().scaleX(1.05f).scaleY(1.05f)
+                            .setDuration(90).start()
+                    }
                     if (!iconDragging) return@setOnTouchListener false
                     val bounds = screenBounds()
                     val size = dp(ICON_SIZE_DP)
+                    val margin = dp(EDGE_MARGIN_DP)
                     params.x = (originX + dx).roundToInt()
                         .coerceIn(0, (bounds.width - size).coerceAtLeast(0))
                     params.y = (originY + dy).roundToInt()
@@ -168,10 +223,15 @@ class HoverOverlay(private val context: Context) {
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // spring back whatever happened: a tap that missed the slop, or a
+                    // drop that has already committed its own position
+                    touched.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(160)
+                        .setInterpolator(OvershootInterpolator(2.2f))
+                        .start()
                     if (!iconDragging) return@setOnTouchListener false
                     iconDragging = false
                     commitIconPosition(params)
-                    // a drop is an interaction: the icon keeps its full ten seconds
                     onIconTapped?.invoke()
                     true
                 }
@@ -181,34 +241,18 @@ class HoverOverlay(private val context: Context) {
         }
     }
 
-    /** Turn where the icon was dropped into the prefs the app shows and the daemon keeps. */
+    /** Turn where the icon was dropped into the fractions the app shows and keeps. */
     private fun commitIconPosition(params: WindowManager.LayoutParams) {
         val bounds = screenBounds()
         val size = dp(ICON_SIZE_DP)
-        val top = bounds.top + dp(8f)
-        val bottom = bounds.bottom - dp(8f) - size
-        val span = (bottom - top).coerceAtLeast(1)
-        val fraction = ((params.y - top).toFloat() / span).coerceIn(0f, 1f)
-        val leftEdge = params.x + size / 2 < bounds.width / 2
-        onIconMoved?.invoke(leftEdge, fraction)
-    }
-
-    fun hideIcon() {
-        val view = iconView ?: return
-        safely { windowManager.removeViewImmediate(view) }
-        iconView = null
-        iconParams = null
-    }
-
-    private fun applyIconPosition(params: WindowManager.LayoutParams) {
-        val bounds = screenBounds()
-        val size = dp(ICON_SIZE_DP)
         val margin = dp(EDGE_MARGIN_DP)
-        params.x = if (prefs.leftEdge) margin else bounds.width - size - margin
-        val usableTop = bounds.top + dp(8f)
-        val usableBottom = bounds.bottom - dp(8f) - size
-        val span = (usableBottom - usableTop).coerceAtLeast(1)
-        params.y = usableTop + (span * prefs.verticalFraction.coerceIn(0f, 1f)).roundToInt()
+        val minX = margin
+        val maxX = (bounds.width - size - margin).coerceAtLeast(minX)
+        val minY = bounds.top + margin
+        val maxY = (bounds.bottom - size - margin).coerceAtLeast(minY)
+        val x = ((params.x - minX).toFloat() / (maxX - minX).coerceAtLeast(1)).coerceIn(0f, 1f)
+        val y = ((params.y - minY).toFloat() / (maxY - minY).coerceAtLeast(1)).coerceIn(0f, 1f)
+        onIconMoved?.invoke(x, y)
     }
 
     // --- menu ---------------------------------------------------------------
@@ -220,7 +264,24 @@ class HoverOverlay(private val context: Context) {
             onMenuClosed?.invoke()
             return
         }
+        when (prefs.menuLayout) {
+            MenuLayout.RADIAL -> showRing(items)
+            MenuLayout.LIST -> showCard(items)
+        }
+    }
 
+    fun hideMenu() {
+        ring.forEach { (view, _) -> safely { windowManager.removeViewImmediate(view) } }
+        ring.clear()
+        val view = menuView ?: return
+        safely { windowManager.removeViewImmediate(view) }
+        menuView = null
+        menuParams = null
+    }
+
+    // --- the list -----------------------------------------------------------
+
+    private fun showCard(items: List<Slot>) {
         val card = buildCard(items)
         val width = dp(MENU_WIDTH_DP)
         val params = WindowManager.LayoutParams(
@@ -235,14 +296,12 @@ class HoverOverlay(private val context: Context) {
         )
         params.gravity = Gravity.TOP or Gravity.START
         attachCutoutMode(params)
-        positionMenu(params, width)
+        val onLeft = positionCard(params, width, items.size)
 
         card.setOnTouchListener { _, event ->
-            // A touch anywhere else is not a dismissal any more: with the menu opened
-            // by the pen, the next thing that happens is usually a finger reaching for
-            // the card, and the card used to vanish under it. The touch restarts the
-            // timer instead, so the menu still goes away on its own; tapping the icon
-            // or picking an entry closes it at once.
+            // A touch anywhere else is not a dismissal: with the menu opened by the pen,
+            // the next thing that happens is usually a finger reaching for the card. The
+            // touch restarts the timer instead; tapping the icon closes it at once.
             if (event.action == MotionEvent.ACTION_OUTSIDE) onMenuClosed?.invoke()
             false
         }
@@ -253,36 +312,41 @@ class HoverOverlay(private val context: Context) {
             menuView = null
             menuParams = null
             onMenuClosed?.invoke()
+            return
         }
-    }
-
-    fun hideMenu() {
-        val view = menuView ?: return
-        safely { windowManager.removeViewImmediate(view) }
-        menuView = null
-        menuParams = null
+        animateIn(card, onLeft)
     }
 
     /**
-     * Place the menu next to where the icon was, and keep it inside the usable
-     * screen: it must never end up under the status bar, the navigation bar or a
-     * display cutout, which is exactly what a naive `y = tapY` does.
+     * Place the card beside the icon on whichever side has room, and keep it inside the
+     * usable screen: never under the status bar, the navigation bar or a cutout.
+     *
+     * @return true when the card ended up on the left of the icon.
      */
-    private fun positionMenu(params: WindowManager.LayoutParams, width: Int) {
+    private fun positionCard(
+        params: WindowManager.LayoutParams,
+        width: Int,
+        rows: Int,
+    ): Boolean {
         val bounds = screenBounds()
         val gap = dp(EDGE_MARGIN_DP)
-        params.x = if (prefs.leftEdge) {
-            (gap + dp(ICON_SIZE_DP)).coerceAtMost(bounds.width - width - gap)
+        val size = dp(ICON_SIZE_DP)
+        val (centreX, centreY) = iconCentre()
+        val onLeft = centreX > bounds.width / 2
+
+        params.x = if (onLeft) {
+            (centreX - size / 2 - gap - width).coerceAtLeast(gap)
         } else {
-            (bounds.width - width - gap - dp(ICON_SIZE_DP)).coerceAtLeast(gap)
+            (centreX + size / 2 + gap).coerceAtMost(bounds.width - width - gap)
         }
 
         val rowHeight = dp(MENU_ROW_DP)
-        val estimated = rowHeight * prefs.slots.count { it.type.isNotEmpty() } + dp(12f)
-        val anchorY = bounds.top + (bounds.height * prefs.verticalFraction).roundToInt()
+        val estimated = rowHeight * rows + dp(12f)
+        // centred on the icon, which is where the eye already is
         val minY = bounds.top + dp(8f)
-        val maxY = bounds.bottom - estimated - dp(8f)
-        params.y = anchorY.coerceIn(minY, maxY.coerceAtLeast(minY))
+        val maxY = (bounds.bottom - estimated - dp(8f)).coerceAtLeast(minY)
+        params.y = (centreY - estimated / 2).coerceIn(minY, maxY)
+        return onLeft
     }
 
     private fun buildCard(items: List<Slot>): View {
@@ -292,9 +356,7 @@ class HoverOverlay(private val context: Context) {
             background = roundedSurface()
             elevation = 6f * density
         }
-        items.forEach { slot ->
-            card.addView(buildRow(slot))
-        }
+        items.forEach { slot -> card.addView(buildRow(slot)) }
         return card
     }
 
@@ -324,31 +386,28 @@ class HoverOverlay(private val context: Context) {
         val icon = ImageView(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        if (slot.type == "app") {
-            dev.brick.opensung.core.Apps.entry(context, slot.value)?.icon?.let(icon::setImageDrawable)
-        } else {
-            icon.setImageDrawable(ScreenshotGlyph(context))
-        }
-        val label = TextView(context).apply {
-            text = if (slot.type == "app") {
-                slot.label.ifBlank { slot.value }
-            } else {
-                "Screenshot"
-            }
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTypeface(typeface, Typeface.NORMAL)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginStart = dp(14f) }
+            setImageDrawable(glyph(slot))
         }
         row.addView(icon)
-        row.addView(label)
 
-        // consume the touch so an outside-touch dismiss is not triggered by the
-        // tap that is meant to pick an item
+        // icons alone is a real choice: it is what the ring is, and a five-item card of
+        // icons is compact enough to sit near an edge without covering the page
+        if (prefs.menuText) {
+            val label = TextView(context).apply {
+                text = labelFor(slot)
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTypeface(typeface, Typeface.NORMAL)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(14f) }
+            }
+            row.addView(label)
+        }
+
+        // consume the touch so an outside-touch dismiss is not triggered by the tap that
+        // is meant to pick an item
         row.setOnTouchListener { view, event ->
             if (event.action == MotionEvent.ACTION_UP) {
                 view.performClick()
@@ -357,8 +416,6 @@ class HoverOverlay(private val context: Context) {
         }
         row.setOnClickListener {
             hideMenu()
-            // closing by picking something is an interaction like any other, so the
-            // icon gets its ten seconds from here too
             onMenuClosed?.invoke()
             onAction?.invoke(slot)
         }
@@ -371,14 +428,163 @@ class HoverOverlay(private val context: Context) {
         setColor(Color.TRANSPARENT)
     }
 
+    // --- the ring -----------------------------------------------------------
+
+    /**
+     * One window per entry, evenly spaced around the icon and starting at the top.
+     *
+     * The ring is as large as the number of entries needs it to be: the circumference has
+     * to fit them, so the radius grows with the count instead of squeezing them together.
+     */
+    private fun showRing(items: List<Slot>) {
+        val bounds = screenBounds()
+        val size = dp(RING_ITEM_DP)
+        val (centreX, centreY) = iconCentre()
+        val need = (items.size * (size + dp(6f))) / (2 * Math.PI)
+        val radius = need.toInt().coerceAtLeast(dp(RING_RADIUS_DP))
+        val start = -Math.PI / 2
+
+        items.forEachIndexed { index, slot ->
+            val angle = start + index * (2 * Math.PI / items.size)
+            val cx = centreX + (radius * cos(angle)).roundToInt()
+            val cy = centreY + (radius * sin(angle)).roundToInt()
+
+            val params = WindowManager.LayoutParams(
+                size,
+                size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.TOP or Gravity.START
+            attachCutoutMode(params)
+            params.x = (cx - size / 2).coerceIn(0, (bounds.width - size).coerceAtLeast(0))
+            params.y = (cy - size / 2)
+                .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+
+            val bubble = buildBubble(slot)
+            if (safely { windowManager.addView(bubble, params) }) {
+                ring += bubble to params
+                // a staggered pop: the ring assembles itself instead of appearing
+                bubble.alpha = 0f
+                bubble.scaleX = 0.4f
+                bubble.scaleY = 0.4f
+                bubble.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setStartDelay(index * RING_STAGGER_MS)
+                    .setDuration(RING_POP_MS)
+                    .setInterpolator(OvershootInterpolator(1.8f))
+                    .start()
+            }
+        }
+
+        if (ring.isEmpty()) onMenuClosed?.invoke()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildBubble(slot: Slot): View {
+        val bubble = FrameLayout(context).apply {
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(64, 255, 255, 255)),
+                roundedSurface(28f),
+                null
+            )
+            elevation = 6f * density
+        }
+        val iconSize = dp(24f)
+        val icon = ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(glyph(slot))
+        }
+        bubble.addView(icon)
+        bubble.setOnTouchListener { view, event ->
+            if (event.action == MotionEvent.ACTION_UP) view.performClick()
+            true
+        }
+        bubble.setOnClickListener {
+            hideMenu()
+            onMenuClosed?.invoke()
+            onAction?.invoke(slot)
+        }
+        return bubble
+    }
+
+    private fun roundedSurface(radius: Float): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        cornerRadius = radius * density
+        setColor(Color.argb(242, 40, 38, 44))
+    }
+
+    // --- animation ----------------------------------------------------------
+
+    /**
+     * Scale, fade or slide, per the user's choice. The spring on scale and slide is
+     * deliberate: this window appears under a pen that is still moving.
+     */
+    private fun animateIn(view: View, fromLeft: Boolean) {
+        val duration = 190L
+        val spring = PathInterpolator(0.2f, 0f, 0.1f, 1f)
+        when (prefs.menuAnimation) {
+            MenuAnimation.SCALE -> {
+                view.alpha = 0f
+                view.scaleX = 0.86f
+                view.scaleY = 0.86f
+                view.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(duration).setInterpolator(OvershootInterpolator(1.4f)).start()
+            }
+
+            MenuAnimation.FADE -> {
+                view.alpha = 0f
+                view.animate().alpha(1f).setDuration(140L).start()
+            }
+
+            MenuAnimation.SLIDE -> {
+                view.alpha = 0f
+                view.translationX = (if (fromLeft) -1 else 1) * dp(20f).toFloat()
+                view.animate().alpha(1f).translationX(0f)
+                    .setDuration(duration).setInterpolator(spring).start()
+            }
+        }
+    }
+
+    // --- icons --------------------------------------------------------------
+
+    /** The app's own icon for an app, a Material Symbols glyph for everything else. */
+    private fun glyph(slot: Slot): Drawable? {
+        if (slot.type == "app") return Apps.entry(context, slot.value)?.icon
+        val res = when (slot.type) {
+            "screenshot" -> R.drawable.ic_screenshot
+            "palm" -> R.drawable.ic_palm
+            "menu" -> R.drawable.ic_apps
+            "key" -> R.drawable.ic_keyboard
+            else -> R.drawable.ic_apps
+        }
+        return context.getDrawable(res)?.mutate()?.apply { setTint(Color.WHITE) }
+    }
+
+    /** What the row says: the app's name, or the action's. */
+    private fun labelFor(slot: Slot): String = when (slot.type) {
+        "app" -> slot.label.ifBlank { slot.value }
+        "screenshot" -> slot.label.ifBlank { "Screenshot" }
+        "palm" -> slot.label.ifBlank { "Palm rejection" }
+        "menu" -> slot.label.ifBlank { "Pen menu" }
+        "key" -> slot.label.ifBlank { "Key" }
+        else -> slot.label.ifBlank { slot.type }
+    }
+
     // --- window plumbing ----------------------------------------------------
 
     private class Bounds(val top: Int, val bottom: Int, val width: Int, val height: Int)
 
     /**
-     * The usable screen area, minus the status bar, the navigation bar and any
-     * cutout. On API 30+ this comes from WindowMetrics; the overlay lives in its
-     * own window, so it has to ask rather than inherit insets.
+     * The usable screen area, minus the status bar, the navigation bar and any display
+     * cutout. Every position in this file is expressed against it, so a window can never
+     * be placed somewhere the system will not draw it.
      */
     private fun screenBounds(): Bounds {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -433,5 +639,9 @@ class HoverOverlay(private val context: Context) {
         const val EDGE_MARGIN_DP = 8f
         const val MENU_WIDTH_DP = 208f
         const val MENU_ROW_DP = 52f
+        const val RING_ITEM_DP = 52f
+        const val RING_RADIUS_DP = 66f
+        const val RING_STAGGER_MS = 40L
+        const val RING_POP_MS = 220L
     }
 }

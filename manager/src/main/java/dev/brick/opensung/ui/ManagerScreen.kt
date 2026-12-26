@@ -1,9 +1,16 @@
 package dev.brick.opensung.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Icon
@@ -20,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import dev.brick.opensung.R
 import dev.brick.opensung.core.Gesture
+import dev.brick.opensung.core.MenuAnimation
+import dev.brick.opensung.core.MenuLayout
 import dev.brick.opensung.core.ThemeMode
 
 /** The four pages, in the order they appear at the bottom. */
@@ -45,8 +54,10 @@ fun ManagerScreen(
     onTogglePalmRejection: (Boolean) -> Unit,
     onToggleIcon: (Boolean) -> Unit,
     onToggleIdleHide: (Boolean) -> Unit,
-    onEdge: (Boolean) -> Unit,
-    onPosition: (Float) -> Unit,
+    onPosition: (Float, Float) -> Unit,
+    onLayout: (MenuLayout) -> Unit,
+    onMenuText: (Boolean) -> Unit,
+    onAnimation: (MenuAnimation) -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearSlot: (Int) -> Unit,
     onRefresh: () -> Unit,
@@ -57,6 +68,7 @@ fun ManagerScreen(
     onReset: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
     onOpenDrawTest: () -> Unit,
+    onFixFingers: () -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
 ) {
@@ -99,39 +111,52 @@ fun ManagerScreen(
                     NavRow(title = "Icon not running", onClick = onStartService)
                 }
             }
-            when (Tab.entries[index]) {
-                Tab.PALM -> PalmTab(
-                    state = state,
-                    onToggle = onTogglePalmRejection,
-                    onConfig = onConfig,
-                    onOpenExceptions = onOpenExceptions,
-                    onReset = onReset,
-                )
+            AnimatedContent(
+                targetState = Tab.entries[index],
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 })
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "tab",
+            ) { tab ->
+                when (tab) {
+                    Tab.PALM -> PalmTab(
+                        state = state,
+                        onToggle = onTogglePalmRejection,
+                        onConfig = onConfig,
+                        onOpenExceptions = onOpenExceptions,
+                        onReset = onReset,
+                        onFixFingers = onFixFingers,
+                    )
 
-                Tab.PEN -> PenTab(
-                    prefs = state.prefs,
-                    state = state,
-                    onEditGesture = onEditGesture,
-                    onOpenDrawTest = onOpenDrawTest,
-                )
+                    Tab.PEN -> PenTab(
+                        prefs = state.prefs,
+                        state = state,
+                        onEditGesture = onEditGesture,
+                        onOpenDrawTest = onOpenDrawTest,
+                    )
 
-                Tab.MENU -> MenuTab(
-                    prefs = state.prefs,
-                    onSlotClick = onSlotClick,
-                    onClearSlot = onClearSlot,
-                    onToggleIcon = onToggleIcon,
-                    onToggleIdleHide = onToggleIdleHide,
-                    onEdge = onEdge,
-                    onPosition = onPosition,
-                )
+                    Tab.MENU -> MenuTab(
+                        prefs = state.prefs,
+                        onSlotClick = onSlotClick,
+                        onClearSlot = onClearSlot,
+                        onToggleIcon = onToggleIcon,
+                        onToggleIdleHide = onToggleIdleHide,
+                        onPosition = onPosition,
+                        onLayout = onLayout,
+                        onMenuText = onMenuText,
+                        onAnimation = onAnimation,
+                    )
 
-                Tab.SETTINGS -> SettingsTab(
-                    state = state,
-                    onTheme = onTheme,
-                    onShowTouches = onShowTouches,
-                    onConfig = onConfig,
-                    onRefresh = onRefresh,
-                )
+                    Tab.SETTINGS -> SettingsTab(
+                        state = state,
+                        onTheme = onTheme,
+                        onShowTouches = onShowTouches,
+                        onConfig = onConfig,
+                        onRefresh = onRefresh,
+                    )
+                }
             }
         }
     }

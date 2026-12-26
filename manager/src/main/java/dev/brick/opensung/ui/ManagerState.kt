@@ -22,6 +22,12 @@ data class ManagerState(
     /** lets the user check which build is actually installed */
     val appVersion: String = "",
     val penFiles: Int = 0,
+    /**
+     * Is the accessibility service that asks SystemUI for a screenshot connected? When
+     * not, the Screenshot action falls back to a root capture - a picture, without the
+     * screen flash and the system's own thumbnail.
+     */
+    val screenshotService: Boolean = false,
 ) {
     /** One short line, no explanations. */
     fun palmSummary(): String = when {

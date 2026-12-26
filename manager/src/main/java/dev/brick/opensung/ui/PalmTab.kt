@@ -28,6 +28,7 @@ fun PalmTab(
     onConfig: (String, String) -> Unit,
     onOpenExceptions: () -> Unit,
     onReset: () -> Unit,
+    onFixFingers: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val config = state.config
@@ -38,6 +39,16 @@ fun PalmTab(
                 checked = state.enabled,
                 onChange = onToggle,
                 detail = state.palmSummary(),
+            )
+        }
+
+        SectionCard(title = "Stuck?") {
+            NavRow(
+                title = "Finger input does not come back",
+                detail = "Restarts the daemon, which lets go of the touchscreen. " +
+                    "Use it when the hand stops working while the pen is away.",
+                icon = painterResource(R.drawable.ic_restart),
+                onClick = onFixFingers,
             )
         }
 

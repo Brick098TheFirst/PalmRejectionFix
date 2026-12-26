@@ -157,6 +157,15 @@ because the hover service cannot draw without root, that prompt left the icon mi
 until somebody answered it. The app itself now also gives up on a root call after 20
 seconds instead of hanging on a prompt for ever.
 
+**Flashing updates the app, it does not ask you to reinstall it.** The installer stops the
+running app, installs the new build, and then checks the `versionCode` against the one the
+module was built with - an install that leaves the old version behind is treated as a
+failure and retried from scratch (uninstall, install again). Your settings are never in the
+app's storage, so they survive that. One catch worth knowing: without a keystore secret in
+CI every build is signed with a throwaway key, so the app cannot be *updated* in place and
+the install log says so. Add `ANDROID_KEYSTORE_B64` and `KEYSTORE_PASS` to the repository's
+Actions secrets and updates become plain `pm install -r` from then on.
+
 **The menu is up before you touch anything.** `service.sh` starts the hover foreground
 service as soon as the boot completes, retrying for a minute (the package manager and the
 lock screen are not always ready that early), and the app's own boot receiver starts it
@@ -180,16 +189,32 @@ soon as you tap the icon again or pick something. A touch **outside** the card n
 closes it - that used to make the card vanish the instant a finger reached for it; the
 touch now just restarts the timer.
 
-**Where the icon sits is yours to set.** Drag it: once the movement passes the touch
-slop the window follows your finger, and the drop snaps it to the nearest edge and saves
-the position into `menu.json` - the same two values the **Edge** and **Position**
-controls in **Menu** write, so a drag and a slider can never disagree. A press that does
-not move is still a tap, so the menu toggle does not fight the drag.
+**Where the icon sits is yours to set, and it is free.** Drag it: once the movement
+passes the touch slop the window follows your finger, and it stays exactly where you drop
+it - no edge snapping. The position is two fractions of the usable screen (`xFraction`,
+`yFraction`), which is also what the **Across** and **Down** sliders in **Menu** write, so
+a drag and a slider can never disagree. A press that does not move is still a tap, and the
+disc gives under the finger and springs back, which is the only feedback an overlay window
+can offer.
 
-A Material 3 card opens next to it with up to five shortcuts: any installed app, plus
-a **Screenshot** action that uses root `screencap` and publishes through MediaStore, so
-it lands in `Pictures/Screenshots` and shows up in the gallery with no permission
-prompt.
+**Menu style: shape, labels, animation.** Five shortcuts, arranged the way you want:
+
+| Setting | Choices | What it changes |
+| --- | --- | --- |
+| Shape | **List**, **Ring** | a Material 3 card beside the icon, or one bubble per entry in a ring around it. The ring grows with the number of entries - it is not capped at five |
+| Labels | on / off | list only: the app's name beside its icon, or the icon alone. The ring is always icons, because there is no room for text in a 52dp bubble |
+| Animation | **Scale**, **Fade**, **Slide** | how it appears. Scale springs out of the icon; slide comes from the icon towards the middle of the screen; fade just appears |
+
+Ring or card, the entries are whatever the five slots hold: any installed app, plus
+Android's **Screenshot**, **Pen menu**, **Palm rejection**, and the key actions.
+
+**Screenshot is Android's screenshot now.** The entry (and a pen-button mapping to it)
+asks SystemUI for the normal screenshot, so the screen flashes, the thumbnail appears and
+you get the editor and the file exactly as if you had pressed the hardware buttons. That
+needs an accessibility service, which the module enables with root at install and at every
+boot - no dialog, and `Settings -> Screenshot` says which one you are getting. If the
+service is ever not connected, the action falls back to a root `screencap` saved through
+MediaStore: the same PNG, without the flash.
 
 **Touch, honestly:** an overlay window that accepts touches takes those touches from
 the app underneath, so the icon owns a 48dp square while it is visible. It hides ten
@@ -277,9 +302,10 @@ if a pen sends something ambiguous.
 | Triple tap | three taps within `multi_gap_ms` |
 | Hold | press held for `hold_ms`, fires without waiting for the release |
 
-Each gesture can run an app, take a screenshot, **open or close the pen menu**, **turn
-palm rejection on or off**, or send a key: back, home, recent apps, notification shade,
-play/pause, next/previous track, volume up/down, power menu. The timing lives in the
+The picker is split in two, so nothing has to be hunted for: **System actions** (Android
+screenshot, **Pen menu**, **Palm rejection**, and the key actions - back, home, recent
+apps, notification shade, play/pause, next/previous track, volume up/down, power menu) and
+**Apps** (anything installed, or nothing at all). The timing lives in the
 daemon because only it sees the raw evdev clock; the actions live in the app because
 launching things needs an app context.
 
@@ -287,6 +313,15 @@ launching things needs an app context.
 first, and a second hold closes it. **Palm rejection** flips the same `enabled` key as the
 Palm tab, the Quick Settings tile and Magisk's Action button, so none of the four can
 disagree - handy for a game or a drawing app that wants fingers for a minute.
+
+### When finger input stops coming back
+
+Very rarely the touchscreen stays grabbed after the pen has gone, and the hand stops
+working until something lets go. The daemon has a stale-release safety net for the cases
+it can reason about; for the rest, **Palm -> Finger input does not come back** restarts it.
+Killing the process closes the grabbed evdev device, and the kernel releases the grab -
+so the fix needs no protocol, just a restart - and the toast tells you whether it came
+back. `service.sh` starts it again at boot either way.
 
 ### Quick Settings tile
 

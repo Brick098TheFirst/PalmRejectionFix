@@ -28,9 +28,10 @@ object PenButton {
                 "Cannot open ${action.label.ifBlank { action.value }}"
             }
 
-            "screenshot" -> {
-                val name = Screenshot.capture(context)
-                if (name == null) "Screenshot failed" else "Screenshot saved"
+            "screenshot" -> when (Screenshot.capture(context)) {
+                Screenshot.Result.SYSTEM -> null
+                Screenshot.Result.SAVED -> "Screenshot saved"
+                Screenshot.Result.FAILED -> "Screenshot failed"
             }
 
             "key" -> {

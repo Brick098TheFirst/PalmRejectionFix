@@ -80,7 +80,7 @@ class HoverService : Service() {
         overlay = HoverOverlay(this)
         overlay.onAction = ::perform
         overlay.onIconTapped = { lastActivity = System.currentTimeMillis() }
-        overlay.onIconMoved = { leftEdge, fraction -> dropIconAt(leftEdge, fraction) }
+        overlay.onIconMoved = { x, y -> dropIconAt(x, y) }
         overlay.onMenuClosed = { lastActivity = System.currentTimeMillis() }
         startInForeground()
         handler.post(tick)
@@ -185,8 +185,13 @@ class HoverService : Service() {
             }
 
             "screenshot" -> thread(name = "screenshot") {
-                val name = Screenshot.capture(this)
-                handler.post { toast(if (name == null) "Screenshot failed" else "Screenshot saved") }
+                val result = Screenshot.capture(this)
+                val message = when (result) {
+                    Screenshot.Result.SYSTEM -> null
+                    Screenshot.Result.SAVED -> "Screenshot saved"
+                    Screenshot.Result.FAILED -> "Screenshot failed"
+                }
+                if (message != null) handler.post { toast(message) }
             }
 
             "key" -> thread(name = "key") {
@@ -212,12 +217,12 @@ class HoverService : Service() {
      * Writing goes through [Store.save], i.e. the same `menu.json` the manager edits, so
      * dragging and sliding cannot drift apart and the position survives a reboot.
      */
-    private fun dropIconAt(leftEdge: Boolean, fraction: Float) {
+    private fun dropIconAt(x: Float, y: Float) {
         lastActivity = System.currentTimeMillis()
         thread(name = "icon-drop") {
             val updated = Store.load(this).copy(
-                leftEdge = leftEdge,
-                verticalFraction = fraction.coerceIn(0f, 1f),
+                xFraction = x.coerceIn(0f, 1f),
+                yFraction = y.coerceIn(0f, 1f),
             )
             if (Store.save(this, updated)) {
                 prefsCache = updated
