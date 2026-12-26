@@ -17,9 +17,11 @@ fun SettingsTab(
     state: ManagerState,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
+    onConfig: (String, String) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val logLevels = listOf("quiet", "info", "debug", "trace")
     Column(modifier.verticalScroll(rememberScrollState())) {
         SectionCard(title = "Appearance") {
             ChipRow(
@@ -35,10 +37,24 @@ fun SettingsTab(
             )
         }
 
+        SectionCard(title = "Diagnostics") {
+            SectionTitle("Daemon log")
+            ChipRow(
+                options = logLevels.map { it.replaceFirstChar(Char::uppercase) },
+                selectedIndex = logLevels.indexOf(state.config["log_level"]).coerceAtLeast(1),
+                onSelect = { onConfig("log_level", logLevels[it]) },
+                perRow = 4,
+            )
+            Note(
+                "Debug adds every device probe, trace every pen and finger event. The log " +
+                    "is at /data/adb/opensung/opensungd.log and the Action button prints a report."
+            )
+        }
+
         SectionCard(title = "Status") {
             StatusRow("Palm rejection", state.palmSummary())
             StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")
-            StatusRow("Pen type", state.penClass())
+            StatusRow("Pen type", "${state.penClass()} (set to ${state.config["pen_type"] ?: "auto"})")
             StatusRow("Pen button", state.penButton())
             StatusRow(
                 "Pen input files",

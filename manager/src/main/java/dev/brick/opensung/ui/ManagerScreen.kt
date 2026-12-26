@@ -51,7 +51,9 @@ fun ManagerScreen(
     onRefresh: () -> Unit,
     onRequestOverlay: () -> Unit,
     onStartService: () -> Unit,
+    onConfig: (String, String) -> Unit,
     onOpenExceptions: () -> Unit,
+    onReset: () -> Unit,
     onEditGesture: (Gesture) -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
@@ -99,7 +101,9 @@ fun ManagerScreen(
                 Tab.PALM -> PalmTab(
                     state = state,
                     onToggle = onTogglePalmRejection,
+                    onConfig = onConfig,
                     onOpenExceptions = onOpenExceptions,
+                    onReset = onReset,
                 )
 
                 Tab.PEN -> PenTab(
@@ -121,6 +125,7 @@ fun ManagerScreen(
                     state = state,
                     onTheme = onTheme,
                     onShowTouches = onShowTouches,
+                    onConfig = onConfig,
                     onRefresh = onRefresh,
                 )
             }

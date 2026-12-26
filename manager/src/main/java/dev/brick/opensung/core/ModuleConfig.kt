@@ -30,6 +30,29 @@ object ModuleConfig {
 
     fun readConfig(): String = Root.readFile(CONFIG)
 
+    /** Every key the user has set, comments and blank lines dropped. */
+    fun values(): Map<String, String> =
+        readConfig().lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                val i = line.indexOf('=')
+                if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+            }
+            .toMap()
+
+    /**
+     * Put the shipped template back. The file is the user's, so this is only ever
+     * called from a row the user taps, never automatically.
+     */
+    fun reset(cacheDir: File): Boolean {
+        val template = Root.readFile("$MODULE_DIR/config/default.conf")
+        if (template.isBlank()) return false
+        if (!Root.writeFile(CONFIG, template, cacheDir)) return false
+        applyNow()
+        return true
+    }
+
     fun enabled(): Boolean =
         Regex("(?m)^\\s*enabled\\s*=\\s*0\\s*$").find(readConfig()) == null
 

@@ -183,6 +183,19 @@ fun NavRow(
     }
 }
 
+/** A label with a value under it: for facts, not for tapping. */
+@Composable
+fun InfoRow(title: String, detail: String) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 5.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** A selectable chip that does not depend on the experimental M3 chip APIs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

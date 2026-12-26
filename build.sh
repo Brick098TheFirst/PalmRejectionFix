@@ -68,6 +68,15 @@ echo "==> pen cursor overlays"
 # build ships them unchanged. They travel inside the *packaged* customize.sh as
 # base64, because a module zip may only contain the files the release job knows how
 # to repack, and customize.sh is one of them.
+echo "==> config keys"
+# A key the daemon does not know is ignored in silence, so a switch in the app would
+# simply do nothing. The keys the manager reads and writes have to exist in
+# config/default.conf, which is what the daemon's parser is written against.
+python3 tools/check_config_keys.py || {
+    echo "::error::the app writes a config key the daemon does not have"
+    exit 1
+}
+
 CURSOR_DIR=vendor/spencursoroverlay
 CURSOR_APKS=$(ls "$CURSOR_DIR"/*.apk 2>/dev/null | wc -l | tr -d ' ')
 
