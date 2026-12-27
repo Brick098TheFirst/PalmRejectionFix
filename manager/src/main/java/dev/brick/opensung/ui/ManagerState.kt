@@ -44,4 +44,15 @@ data class ManagerState(
     fun penButton(): String = status["pen_button"] ?: "auto"
 
     fun penClass(): String = status["pen_class"] ?: "unknown"
+
+    /** Short hero badge: the detected pen family, or a clear paused state. */
+    fun penTypeSummary(): String = if (!enabled) {
+        "Paused"
+    } else {
+        when (status["pen_class"]) {
+            "passive emr pen" -> "Passive EMR pen"
+            "bluetooth / air pen" -> "Bluetooth pen"
+            else -> "Pen detection pending"
+        }
+    }
 }

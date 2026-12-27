@@ -1,6 +1,8 @@
 package dev.brick.opensung.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -8,10 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import dev.brick.opensung.R
 import dev.brick.opensung.core.ThemeMode
 
-/** Appearance, diagnostics, credits. */
+/** Appearance, capture service, diagnostics, live status and credits. */
 @Composable
 fun SettingsTab(
     state: ManagerState,
@@ -22,111 +26,128 @@ fun SettingsTab(
     modifier: Modifier = Modifier,
 ) {
     val logLevels = listOf("quiet", "info", "debug", "trace")
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    val themeModes = ThemeMode.entries
+    val logIndex = logLevels.indexOf(state.config["log_level"]).coerceAtLeast(1)
+
+    PageScroller(modifier) {
+        // --- appearance ------------------------------------------------------
         SectionCard(title = "Appearance") {
-            ChipRow(
-                options = ThemeMode.entries.map { it.title },
-                selectedIndex = ThemeMode.entries.indexOf(state.prefs.themeMode),
-                onSelect = { onTheme(ThemeMode.entries[it]) },
+            SectionTitle("Theme")
+            SegmentedOptions(
+                options = themeModes.map { it.title },
+                selectedIndex = themeModes.indexOf(state.prefs.themeMode).coerceAtLeast(0),
+                onSelect = { onTheme(themeModes[it]) },
             )
+            Note("Follows the tablet or stays in one palette. Android 12+ uses Material You dynamic colour.")
+            Spacer(Modifier.height(4.dp))
             ToggleRow(
                 title = "Show touches",
                 checked = state.showTouches,
                 onChange = onShowTouches,
-                detail = "The pen dot uses it. Finger dots are hidden by the overlay.",
+                icon = painterResource(R.drawable.ic_touch),
+                detail = "The S Pen hover dot is gated on this. The cursor overlay hides the finger dot.",
             )
         }
 
-        SectionCard(title = "Diagnostics") {
-            SectionTitle("Daemon log")
-            ChipRow(
-                options = logLevels.map { it.replaceFirstChar(Char::uppercase) },
-                selectedIndex = logLevels.indexOf(state.config["log_level"]).coerceAtLeast(1),
-                onSelect = { onConfig("log_level", logLevels[it]) },
-                perRow = 4,
+        // --- capture service -------------------------------------------------
+        SectionCard(title = "Capture tools") {
+            NavRow(
+                title = if (state.screenshotService) "System capture connected" else "Root capture fallback",
+                detail = if (state.screenshotService) {
+                    "Smart Select and Screen Write use Android's frame capture; Screenshot uses SystemUI."
+                } else {
+                    "The Opensung accessibility service is not connected yet. Captures still work through root screencap."
+                },
+                icon = painterResource(R.drawable.ic_screenshot),
+                trailing = if (state.screenshotService) "Ready" else "Fallback",
+                onClick = onRefresh,
             )
             Note(
-                "Debug adds every device probe, trace every pen and finger event. The log " +
-                    "is at /data/adb/opensung/opensungd.log and the Action button prints a report."
+                "No screen-recording prompt is needed: the module enables Opensung's own " +
+                    "accessibility service at install and boot. It never reads window content."
             )
         }
 
-        SectionCard(title = "Screenshot") {
-            StatusRow(
-                "Screenshot action",
-                if (state.screenshotService) {
-                    "System screenshot (flash, thumbnail, editor)"
-                } else {
-                    "Root capture - the accessibility service is not connected"
+        // --- diagnostics -----------------------------------------------------
+        SectionCard(title = "Daemon log") {
+            SegmentedOptions(
+                options = logLevels.map { it.replaceFirstChar(Char::uppercase) },
+                selectedIndex = logIndex,
+                onSelect = { onConfig("log_level", logLevels[it]) },
+            )
+            Spacer(Modifier.height(6.dp))
+            Note(
+                when (logLevels[logIndex]) {
+                    "quiet" -> "Only critical messages are written."
+                    "info" -> "Devices, drivers and block/release decisions. The default."
+                    "debug" -> "Every input-device probe and why it was classified that way."
+                    else -> "Every pen and finger event. Use it briefly with the Action button for bug reports."
+                }
+            )
+            Note("Log file: /data/adb/opensung/opensungd.log")
+        }
+
+        // --- status ----------------------------------------------------------
+        SectionCard(title = "Status") {
+            InfoRow("Palm rejection", state.palmSummary())
+            InfoRow("Pen", "${state.status["pen_device"] ?: "-"} · ${state.status["pen_driver"] ?: "-"}")
+            InfoRow("Pen type", "${state.penClass()} · set to ${state.config["pen_type"] ?: "auto"}")
+            InfoRow("Pen button", state.penButton())
+            InfoRow(
+                "Root",
+                when (state.rootState) {
+                    RootState.Granted -> "Granted through the shared root shell"
+                    RootState.Denied -> "Not granted — Refresh asks the superuser manager once"
+                    RootState.Unknown -> "Checking"
                 },
             )
-            Note(
-                "The menu's Screenshot entry and any pen-button screenshot use Android's " +
-                    "own screenshot. It needs the Opensung accessibility service, which the " +
-                    "module enables at install and at boot."
-            )
-        }
-
-        SectionCard(title = "Status") {
-            StatusRow("Palm rejection", state.palmSummary())
-            StatusRow("Pen", "${state.status["pen_device"] ?: "-"} (${state.status["pen_driver"] ?: "-"})")
-            StatusRow("Pen type", "${state.penClass()} (set to ${state.config["pen_type"] ?: "auto"})")
-            StatusRow("Pen button", state.penButton())
-            StatusRow(
+            InfoRow("Overlay permission", if (state.canDraw) "Granted" else "Missing")
+            InfoRow(
                 "Pen input files",
-                if (state.penFiles > 0) "${state.penFiles} installed" else "missing - flash the module",
+                if (state.penFiles > 0) "${state.penFiles} installed" else "Missing — flash the module",
             )
-            StatusRow("Root", state.rootState.name.lowercase())
-            StatusRow("Overlay permission", if (state.canDraw) "granted" else "missing")
-            StatusRow(
+            InfoRow(
                 "Pen cursor",
                 when {
-                    !state.cursorInstalled -> "no overlay installed - flash the module"
+                    !state.cursorInstalled -> "No overlay — flash the module"
                     state.cursorVariant != null -> "${state.cursorVariant} overlay installed"
-                    else -> "overlay installed"
+                    else -> "Overlay installed"
                 },
             )
-            StatusRow("App", state.appVersion)
-            NavRow(title = "Refresh", onClick = onRefresh)
+            InfoRow("App", state.appVersion)
+            Spacer(Modifier.height(4.dp))
+            NavRow(
+                title = "Refresh status",
+                detail = "Re-read daemon state. Also lets a denied root request try once more.",
+                icon = painterResource(R.drawable.ic_restart),
+                trailing = "Refresh",
+                onClick = onRefresh,
+            )
         }
 
-        SectionCard(title = "About") {
+        // --- about -----------------------------------------------------------
+        SectionCard(title = "Credits & source") {
             Text(
-                text = "Pen cursor: the two overlay APKs are Kruger0/SPenCursorOverlay " +
-                    "(MIT), vendored unmodified - see vendor/spencursoroverlay in the source. " +
-                    "The credits are theirs: the S Pen is declared a touchscreen in an input " +
-                    "device file, and the framework's hover dot, tap dot and mouse arrow are " +
-                    "replaced by their static resource overlays. Dark or light is chosen with " +
-                    "the volume keys while the module installs.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                text = "Opensung restores Samsung-style palm rejection on custom ROMs and adds " +
+                    "S Pen tools: Smart Select, Screen Write, Quick Note, pinned selections and " +
+                    "button swipes.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )
             Text(
-                text = "Icons: Material Symbols (Apache 2.0). Built with an AI assistant; " +
+                text = "Pen cursor overlays: Kruger0/SPenCursorOverlay (MIT), vendored " +
+                    "unmodified. Icons: Material Symbols (Apache 2.0). Built with AI assistance; " +
                     "tested on a Galaxy Tab S7 FE running LineageOS.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )
             Text(
-                text = "Source: github.com/Brick098TheFirst/PalmRejectionFix",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                text = "github.com/Brick098TheFirst/PalmRejectionFix",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun StatusRow(label: String, value: String) {
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 5.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

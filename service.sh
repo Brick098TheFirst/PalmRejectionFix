@@ -33,14 +33,22 @@ app_uid() {
 
 grant_root() {
     [ -d "$MAGISK_DATA" ] || return 1
-    command -v magisk >/dev/null 2>&1 || return 1
+    # the installer and late_start do not always have /data/adb/magisk on PATH
+    MAGISK_BIN=$(command -v magisk 2>/dev/null)
+    if [ -z "$MAGISK_BIN" ]; then
+        for CANDIDATE in /data/adb/magisk/magisk64 /data/adb/magisk/magisk32 /data/adb/magisk/magisk; do
+            [ -x "$CANDIDATE" ] && { MAGISK_BIN=$CANDIDATE; break; }
+        done
+    fi
+    [ -n "$MAGISK_BIN" ] || return 1
     APP_UID=$(app_uid)
     if [ -z "$APP_UID" ]; then
         APP_UID=$(dumpsys package "$APP_PKG" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -1)
     fi
     [ -n "$APP_UID" ] || return 1
-    # policy 2 = allow, until 0 = no expiry, logging on so it shows in the Magisk log
-    magisk --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1
+    # policy 2 = allow, until 0 = no expiry, logging on, toast off: the app makes
+    # dozens of root calls and the user should not see a notice for each one
+    "$MAGISK_BIN" --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1
 }
 
 # See customize.sh: the screenshot action is SystemUI's own screenshot, which only an

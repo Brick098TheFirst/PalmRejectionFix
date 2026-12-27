@@ -203,7 +203,9 @@ finger is only listened to when there is a menu on screen to dismiss.
 
 **The menu is a popup, and it does fade.** Ten seconds after the last interaction, or as
 soon as you tap the icon again or pick something. A pen touch **outside** the card
-restarts that timer instead of closing it.
+restarts that timer instead of closing it. Turn on **Air-command style** in Menu to open
+the popup automatically as soon as the S Pen enters hover range. **Snap to side** is an
+optional magnetic drop; by default the icon stays exactly wherever the pen puts it.
 
 **Where the icon sits is yours to set, and it is free.** Drag it with the pen: once the
 movement passes the touch slop the window follows, and it stays exactly where you drop it
@@ -312,6 +314,33 @@ follows the tablet's own theme. Either way exactly one overlay is installed as
 that is the only honest way to change a static overlay, and the app says which one is
 in instead of pretending it can switch it.
 
+### Pen tools: Smart Select, Screen Write, Quick Note
+
+The floating menu and the pen button share the same action list, so any of these can
+be placed on a menu entry or mapped to a pen-button gesture:
+
+* **Smart Select** captures the screen and opens a pen-only crop workspace. Choose
+  Rectangle, Oval or Lasso, draw the area with the S Pen, then **Copy** the image,
+  **Save** it to `Pictures/Opensung`, **Share** it, or **Pin** it as a draggable card
+  above other apps.
+* **Screen Write** captures the screen and lets you annotate it with a pressure-aware
+  pen, a translucent highlighter, a stroke-aware eraser and an eyedropper for copying
+  any hex colour. Undo, redo, clear, save and share are in the workspace; fingers do
+  not draw while the pen tools are open.
+* **Quick Note** opens a blank pen page without launching a notes app.
+
+Captures use Android's accessibility frame API on Android 11+, falling back to root
+`screencap` on older builds or if the service is not connected. Files are written
+through a `FileProvider` only for the share sheet, so the app never exposes arbitrary
+storage. Pins are owned by the hover service and are independent of the menu icon.
+
+**Air-style button swipes** work on passive EMR pens too: hold the side button and
+swipe the pen left, right, up or down across the digitiser. Each swipe fires at most
+one action per press; moving half a swipe cancels the Hold action so swipes and holds
+do not collide. The daemon handles the gesture timing and the app executes the chosen
+action. Turn them off with `pen_swipes = 0` or tune the distance with
+`swipe_distance_pct` in `config/default.conf` (Pen → Air-style swipes in the app).
+
 ### Pen button
 The button is one evdev key, and which key depends on the pen: `BTN_STYLUS` on most
 S Pens, `BTN_STYLUS2` on some, `BTN_STYLUS3` on a few, vendor codes on others. You do
@@ -405,18 +434,25 @@ the usage-stats app-op, so this needs no prompt) and the daemon reads the list f
 every event.
 
 ### What the manager does
-Four icon-only destinations at the bottom, Material Symbols throughout:
+
+The manager is a Material 3 app with an adaptive shell: a **navigation rail** on
+tablets, **primary tabs** under a live top app bar on medium widths, and a navigation
+bar on compact screens. Pages are grouped into tonal `Surface` cards with centered,
+readable widths on wide screens, 48dp+ controls, connected segmented choices and
+live status badges. The top bar always shows the running state of palm rejection and
+the active pen service.
 
 | Tab | What is in it |
 | --- | --- |
-| Palm rejection (hand) | the switch, pen type, how fast fingers come back, screen-off and docked-pen behaviour, live counters, app exceptions, reset |
-| Pen (stylus) | the four pen-button gestures (the cursor is chosen at install) |
-| Menu (grid) | the eight floating-menu entries, the icon on/off, its free position, and the menu's shape, look and animation |
-| Settings (cog) | theme (System/Light/Dark), Show touches, daemon log level, status, credits |
+| Palm rejection (hand) | a live status hero, pen type, finger-return timing, screen-off and docked-pen safety, live metrics, app exceptions, reset and the stuck-finger rescue |
+| Pen (stylus) | pen-button tap/double/triple/hold actions, directional button swipes, live button discovery and the draw test |
+| Menu (grid) | the eight floating-menu entries (tap to edit, clear separately), icon visibility, air-command auto-open, snap-to-side, position sliders, shape/look/animation tiles |
+| Settings (cog) | theme, Show touches, capture-service status, daemon log level, live status, credits |
 
-The theme follows the system by default and can be forced either way; both palettes
-come from the same dynamic-colour seed on Android 12+, so it is a real light and dark
-app rather than an inverted one.
+The theme follows the system by default and can be forced either way; on Android 12+
+it uses Material You dynamic colour, and older tablets get a complete teal/blue
+Material palette rather than stock purple. Typography, shapes and motion share one
+token set across the tabs, pickers, exceptions screen, draw test and capture editor.
 
 ### The hover channel
 
@@ -452,6 +488,8 @@ template and documents every key. The interesting ones:
 | `skip_while_docked` | `1` | Bluetooth pens: no blocking while the pen reports charging (docked) |
 | `pen_node` / `touch_node` | `auto` | force device names/paths if auto-detection picks the wrong ones |
 | `log_level` | `info` | `quiet`, `info` (devices, drivers, decisions), `debug` (every device probe and why) or `trace` (every event) |
+| `pen_swipes` | `1` | hold the side button and swipe the pen left/right/up/down for directional actions |
+| `swipe_distance_pct` | `7` | how far across the digitiser axis a directional swipe must travel (2–50%) |
 
 Changes need a restart: reboot, or press **Action** in the Magisk app (it prints
 the status and log tail, then starts or stops the daemon to match `enabled`).

@@ -4,11 +4,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,17 +17,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.brick.opensung.R
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Prefs
 
 /**
- * Per-app exceptions, kept separate for the two features they apply to.
- *
- * Palm rejection is enforced by the daemon (which reads the list from the state
- * directory), the pen button by the app. An app that does its own palm rejection
- * usually wants the first and not the second, so they are two lists.
+ * Per-app exceptions. Palm rejection is enforced by the daemon; pen-button and capture
+ * gestures are enforced by the app. Keeping the lists separate lets a drawing app keep
+ * finger input without disabling the pen button there.
  */
 @Composable
 fun ExceptionsScreen(
@@ -41,46 +40,55 @@ fun ExceptionsScreen(
         Column(
             modifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
         ) {
-            SectionTitle("Palm rejection")
-            PackageList(
-                packages = prefs.exemptPalm,
-                onRemove = { pkg -> onChange(prefs.copy(exemptPalm = prefs.exemptPalm - pkg)) },
+            Note(
+                "Apps listed under palm rejection keep normal finger input while the pen " +
+                    "hovers. Apps listed under pen actions ignore pen-button, swipe and menu " +
+                    "gestures while in front."
             )
-            FilledTonalButton(
-                onClick = { onAdd(false) },
-                modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Add app") }
-
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("Pen button")
-            PackageList(
-                packages = prefs.exemptButton,
-                onRemove = { pkg -> onChange(prefs.copy(exemptButton = prefs.exemptButton - pkg)) },
-            )
-            FilledTonalButton(
-                onClick = { onAdd(true) },
-                modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Add app") }
-
-            Spacer(Modifier.height(28.dp))
+            SectionCard(title = "Keep finger input (palm rejection)") {
+                PackageList(
+                    packages = prefs.exemptPalm,
+                    empty = "No palm-rejection exceptions yet.",
+                    onRemove = { pkg -> onChange(prefs.copy(exemptPalm = prefs.exemptPalm - pkg)) },
+                )
+                FilledTonalButton(
+                    onClick = { onAdd(false) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("Add app") }
+            }
+            SectionCard(title = "Ignore pen gestures") {
+                PackageList(
+                    packages = prefs.exemptButton,
+                    empty = "No pen-gesture exceptions yet.",
+                    onRemove = { pkg -> onChange(prefs.copy(exemptButton = prefs.exemptButton - pkg)) },
+                )
+                FilledTonalButton(
+                    onClick = { onAdd(true) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("Add app") }
+            }
         }
     }
 }
 
 @Composable
-private fun PackageList(packages: List<String>, onRemove: (String) -> Unit) {
-    val context = LocalContext.current
+private fun PackageList(packages: List<String>, empty: String, onRemove: (String) -> Unit) {
     if (packages.isEmpty()) {
         Text(
-            text = "Nothing excluded yet.",
+            text = empty,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
         )
         return
     }
+    val context = LocalContext.current
     packages.forEach { pkg ->
         PackageRow(
             label = Apps.entry(context, pkg)?.label ?: pkg,
@@ -90,24 +98,30 @@ private fun PackageList(packages: List<String>, onRemove: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PackageRow(label: String, packageName: String, onRemove: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconBadge(icon = painterResource(R.drawable.ic_apps))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    packageName,
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = packageName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

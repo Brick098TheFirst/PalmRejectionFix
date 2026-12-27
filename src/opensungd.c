@@ -42,7 +42,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define OPENSUNG_VERSION "2.0.0"
+#define OPENSUNG_VERSION "3.0.0"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define LOG_QUIET 0
@@ -66,6 +66,7 @@ static int pen_hover_idle_ms(const struct idev *pen);
 static int hover_idle_ms(void);
 static int ev_is_finger_contact(const struct pevent *ev);
 static void note_combined(struct idev *dev, const char *why);
+static int pen_abs_range(int fd, uint16_t code, int *low, int *high);
 
 /* Digitisers that report proximity with BTN_TOOL_PEN track the pen exactly, so
  * only a short activity fallback is needed. Digitisers that never send tool
@@ -303,6 +304,8 @@ struct config {
     char app_package[64]; /* companion app, "" = no integration */
     int app_heartbeat_ms; /* repeat the hover state this often, 0 = transitions only */
     int pen_button_code;  /* -1 = detect it, 0 = ignore the button, >0 = this code */
+    int pen_swipes;       /* hold the side button and move over the digitiser */
+    int swipe_distance_pct; /* axis span needed for a directional action */
     int tap_ms;           /* a press shorter than this is a tap */
     int multi_gap_ms;     /* longest gap between taps of one double/triple */
     int hold_ms;          /* a press at least this long is a hold */
@@ -324,6 +327,8 @@ static void cfg_defaults(struct config *c)
     snprintf(c->app_package, sizeof c->app_package, "%s", DEFAULT_APP_PACKAGE);
     c->app_heartbeat_ms = 2500;
     c->pen_button_code = -1;
+    c->pen_swipes = 1;
+    c->swipe_distance_pct = 7;
     c->tap_ms = 250;
     c->multi_gap_ms = 350;
     c->hold_ms = 600;
@@ -389,6 +394,14 @@ static int cfg_apply(struct config *c, const char *key, const char *value)
             c->pen_button_code = (int)strtol(value, NULL, 0); /* 0x14b works */
         if (c->pen_button_code < -1 || c->pen_button_code >= KEY_CNT)
             c->pen_button_code = 0;
+    } else if (!strcmp(key, "pen_swipes")) {
+        c->pen_swipes = (int)strtol(value, NULL, 10) != 0;
+        if (!strcasecmp(value, "off"))
+            c->pen_swipes = 0;
+    } else if (!strcmp(key, "swipe_distance_pct")) {
+        c->swipe_distance_pct = (int)strtol(value, NULL, 10);
+        if (c->swipe_distance_pct < 2 || c->swipe_distance_pct > 50)
+            c->swipe_distance_pct = 7;
     } else if (!strcmp(key, "tap_ms")) {
         c->tap_ms = (int)strtol(value, NULL, 10);
         if (c->tap_ms < 50 || c->tap_ms > 2000)
@@ -1101,7 +1114,83 @@ struct btnstate {
     int pending;
     int64_t down_ms;
     int64_t last_release_ms;
+    int suppress; /* a directional move consumed this button press */
 };
+
+/*
+ * Directional button gestures are intentionally not accelerometer gestures: a
+ * passive EMR pen has no motion radio. Hold the side button and move on the
+ * digitiser. Each axis gets its own threshold so this feels the same on small
+ * and large panels. Only one action fires per press.
+ */
+enum swipe_direction { SWIPE_NONE = 0, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN };
+
+struct swipe_state {
+    int active;
+    int known; /* bit 0: X was seen, bit 1: Y was seen */
+    int fired;
+    int moved;
+    long ox, oy, x, y;
+};
+
+static void swipe_reset(struct swipe_state *s)
+{
+    memset(s, 0, sizeof *s);
+}
+
+static void swipe_button(struct swipe_state *s, int value, int enabled)
+{
+    if (!enabled || value == 0) {
+        swipe_reset(s);
+        return;
+    }
+    if (s->active)
+        return; /* a repeated key report is not a new press */
+    s->active = 1;
+    s->known = 0;
+    s->fired = 0;
+    s->moved = 0;
+}
+
+static enum swipe_direction swipe_feed(struct swipe_state *s, uint16_t code, int32_t value,
+                                       long threshold_x, long threshold_y)
+{
+    long dx, dy;
+    long moved;
+
+    if (!s->active || s->fired)
+        return SWIPE_NONE;
+    if (code == ABS_X) {
+        if (!(s->known & 1))
+            s->ox = value;
+        s->x = value;
+        s->known |= 1;
+    } else if (code == ABS_Y) {
+        if (!(s->known & 2))
+            s->oy = value;
+        s->y = value;
+        s->known |= 2;
+    } else {
+        return SWIPE_NONE;
+    }
+    if (s->known != 3)
+        return SWIPE_NONE;
+    dx = s->x - s->ox;
+    dy = s->y - s->oy;
+    threshold_x = threshold_x > 0 ? threshold_x : 1;
+    threshold_y = threshold_y > 0 ? threshold_y : 1;
+    moved = labs(dx) * 1000 / threshold_x;
+    if (labs(dy) * 1000 / threshold_y > moved)
+        moved = labs(dy) * 1000 / threshold_y;
+    if (moved >= 500)
+        s->moved = 1;
+    if (moved < 1000)
+        return SWIPE_NONE;
+    s->fired = 1;
+    if (labs(dx) * threshold_y >= labs(dy) * threshold_x)
+        return dx < 0 ? SWIPE_LEFT : SWIPE_RIGHT;
+    return dy < 0 ? SWIPE_UP : SWIPE_DOWN;
+}
 
 static void btn_init(struct btnstate *b)
 {
@@ -1126,6 +1215,12 @@ static enum btn_gesture btn_step(struct btnstate *b, int value, int64_t now, con
             return BTN_GESTURE_NONE;
         b->down = 0;
         held = now - b->down_ms;
+        if (b->suppress) {
+            b->taps = 0;
+            b->pending = 0;
+            b->suppress = 0;
+            return BTN_GESTURE_NONE;
+        }
         if (held >= c->hold_ms) {
             b->taps = 0;
             b->pending = 0;
@@ -1146,7 +1241,7 @@ static enum btn_gesture btn_step(struct btnstate *b, int value, int64_t now, con
     }
     /* tick */
     if (b->down) {
-        if (now - b->down_ms >= c->hold_ms) {
+        if (!b->suppress && now - b->down_ms >= c->hold_ms) {
             b->down = 0;
             b->taps = 0;
             b->pending = 0;
@@ -1208,6 +1303,7 @@ struct daemon {
     int selftest_state; /* 0 = not run, 1 = ok, 2 = grab failed, 3 = no touch node */
     char suppress[48];  /* why near was dropped, "" when nothing did */
     struct btnstate btn;
+    struct swipe_state swipe;
     char exempt_pkg[64]; /* foreground app that is exempt right now, "" = none */
     int64_t last_fg_check;
     int fg_cache_ok;
@@ -1405,6 +1501,50 @@ static void button_report(enum btn_gesture gst)
         return;
     log_msg(LOG_INFO, "pen button: %s", btn_gesture_name(gst));
     app_button_ping(&g.cfg, btn_gesture_name(gst));
+}
+
+static const char *swipe_name(enum swipe_direction direction)
+{
+    switch (direction) {
+    case SWIPE_LEFT:
+        return "left";
+    case SWIPE_RIGHT:
+        return "right";
+    case SWIPE_UP:
+        return "up";
+    case SWIPE_DOWN:
+        return "down";
+    default:
+        return "none";
+    }
+}
+
+static void report_swipe(enum swipe_direction direction)
+{
+    if (direction == SWIPE_NONE)
+        return;
+    g.btn.suppress = 1;
+    log_msg(LOG_INFO, "pen button swipe: %s", swipe_name(direction));
+    app_button_ping(&g.cfg, swipe_name(direction));
+}
+
+static void pen_swipe_event(const struct idev *pen, const struct pevent *ev)
+{
+    int low, high;
+    long span_x = 1, span_y = 1;
+
+    if (!g.cfg.pen_swipes || !g.swipe.active || g.swipe.fired || ev->type != EV_ABS ||
+        (ev->code != ABS_X && ev->code != ABS_Y))
+        return;
+    if (pen_abs_range(pen->fd, ABS_X, &low, &high) == 0)
+        span_x = high - low;
+    if (pen_abs_range(pen->fd, ABS_Y, &low, &high) == 0)
+        span_y = high - low;
+    report_swipe(swipe_feed(&g.swipe, ev->code, ev->value,
+                            span_x * g.cfg.swipe_distance_pct / 100,
+                            span_y * g.cfg.swipe_distance_pct / 100));
+    if (g.swipe.moved)
+        g.btn.suppress = 1;
 }
 
 /*
@@ -2368,9 +2508,20 @@ static void read_pen_events(void)
                 if (evs[j].type == EV_KEY) {
                     if (evs[j].value)
                         note_pen_key(evs[j].code);
-                    if (pen_button_wanted(evs[j].code))
+                    if (pen_button_wanted(evs[j].code)) {
+                        int down = evs[j].value != 0;
+
+                        if (!down && g.swipe.fired) {
+                            /* a move is not also a tap/double/hold */
+                            g.btn.taps = 0;
+                            g.btn.pending = 0;
+                            g.btn.suppress = 1;
+                        }
+                        swipe_button(&g.swipe, down, g.cfg.pen_swipes);
                         button_report(btn_step(&g.btn, evs[j].value, now, &g.cfg));
+                    }
                 }
+                pen_swipe_event(pen, &evs[j]);
                 penstate_feed(&g.ps[i], &evs[j], now);
             }
         }

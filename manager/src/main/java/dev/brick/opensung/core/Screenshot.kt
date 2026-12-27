@@ -50,32 +50,38 @@ object Screenshot {
         return if (captureRoot(context) != null) Result.SAVED else Result.FAILED
     }
 
-    /** Returns the name of the saved file, or null on failure. */
-    fun captureRoot(context: Context): String? {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val name = "opensung-$stamp.png"
-
-        // capture to our cache first: screencap writes a PNG (screencap -p)
-        val tmp = File(context.cacheDir, name)
+    /** Capture the current pixels through root. This does not publish to the gallery. */
+    fun rootBitmap(context: Context): Bitmap? {
+        val tmp = File(context.cacheDir, "frame-${System.nanoTime()}.png")
         val shot = Root.run("su", "-c", "screencap -p '${tmp.absolutePath}'")
-        val bitmap: Bitmap? = if (shot.ok && tmp.length() > 0) {
-            BitmapFactory.decodeFile(tmp.absolutePath)
-        } else {
-            // some su builds drop the flag; retry through sh explicitly
-            Root.su("/system/bin/screencap -p '${tmp.absolutePath}'")
+        return try {
+            if (!shot.ok || tmp.length() == 0L) {
+                // some su builds drop the flag; retry through sh explicitly
+                Root.su("/system/bin/screencap -p '${tmp.absolutePath}'")
+            }
             if (tmp.length() > 0) BitmapFactory.decodeFile(tmp.absolutePath) else null
-        }
-
-        try {
-            if (bitmap == null) return null
-            return publish(context, bitmap, name)
         } finally {
-            bitmap?.recycle()
             tmp.delete()
         }
     }
 
-    private fun publish(context: Context, bitmap: Bitmap, name: String): String? {
+    /** Returns the name of the saved file, or null on failure. */
+    fun captureRoot(context: Context): String? {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val bitmap = rootBitmap(context) ?: return null
+        return try {
+            publish(context, bitmap, "opensung-$stamp.png")
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    fun publish(
+        context: Context,
+        bitmap: Bitmap,
+        name: String,
+        folder: String = "Screenshots",
+    ): String? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -83,7 +89,7 @@ object Screenshot {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(
                     MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Screenshots"
+                    Environment.DIRECTORY_PICTURES + "/" + folder
                 )
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }

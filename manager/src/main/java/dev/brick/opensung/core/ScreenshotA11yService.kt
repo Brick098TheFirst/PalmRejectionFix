@@ -2,7 +2,11 @@ package dev.brick.opensung.core
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import java.io.File
 
@@ -13,6 +17,8 @@ import java.io.File
  * the thumbnail, the editor, the thing that lands in `Pictures/Screenshots`. Only
  * SystemUI can do that, and the only way an app may ask SystemUI to is
  * `GLOBAL_ACTION_TAKE_SCREENSHOT` (Android 14+), which needs an accessibility service.
+ * Smart Select and Screen Write instead ask this same service for the pixel frame with
+ * `takeScreenshot` (Android 11+), so they do not need a screen-recording consent prompt.
  *
  * The module enables this service through root (`settings put secure
  * enabled_accessibility_services …`) at install and at every boot, so it never shows the
@@ -60,6 +66,50 @@ class ScreenshotA11yService : AccessibilityService() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
             return try {
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+            } catch (t: Throwable) {
+                false
+            }
+        }
+
+        /**
+         * Capture a frame for editing. Unlike SystemUI's screenshot this returns the
+         * actual pixels, which Smart Select and Screen Write need. Android 11 (API 30)
+         * added this API; the caller handles older versions and a missing service with
+         * the root screencap fallback.
+         */
+        fun captureFrame(onResult: (Bitmap?) -> Unit): Boolean {
+            val service = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+            return try {
+                // AccessibilityService callbacks are expected on the main thread; the
+                // capture request itself came from a background thread in the service.
+                Handler(Looper.getMainLooper()).post {
+                    try {
+                        service.takeScreenshot(
+                            Display.DEFAULT_DISPLAY,
+                            service.mainExecutor,
+                            object : AccessibilityService.TakeScreenshotCallback {
+                                override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                                    val hardware = Bitmap.wrapHardwareBuffer(
+                                        screenshot.hardwareBuffer,
+                                        screenshot.colorSpace,
+                                    )
+                                    // Annotations and masks need software pixels: the hardware
+                                    // buffer is read-only for our Canvas.
+                                    val frame = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                                    if (frame !== hardware) hardware?.recycle()
+                                    screenshot.hardwareBuffer.close()
+                                    onResult(frame)
+                                }
+
+                                override fun onFailure(errorCode: Int) = onResult(null)
+                            },
+                        )
+                    } catch (t: Throwable) {
+                        onResult(null)
+                    }
+                }
+                true
             } catch (t: Throwable) {
                 false
             }

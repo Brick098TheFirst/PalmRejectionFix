@@ -15,7 +15,6 @@ object ModuleConfig {
     const val STATUS = "$STATE_DIR/status"
     const val LOG = "$STATE_DIR/opensungd.log"
     const val MENU = "$STATE_DIR/menu.json"
-    const val ACTION_SH = "/data/adb/modules/opensung/action.sh"
     const val MODULE_DIR = "/data/adb/modules/opensung"
 
     /** Which packages are exempt from palm rejection (one per line, read by the daemon). */
@@ -81,8 +80,42 @@ object ModuleConfig {
     fun setEnabled(on: Boolean, cacheDir: File): Boolean =
         setValue("enabled", if (on) "1" else "0", cacheDir)
 
+    /**
+     * Make the running daemon match config.conf immediately.
+     *
+     * A restart is required even when the daemon is already running: the daemon reads
+     * its configuration once at startup. action.sh deliberately only toggles start/stop
+     * (it is the Magisk Action button and prints a report), so calling it here used to
+     * leave most changed keys unapplied until the next reboot. The same binary/ABI choice
+     * as service.sh is made here, and config.conf was already replaced atomically before
+     * this call.
+     */
     fun applyNow() {
-        Root.su("test -f $ACTION_SH && sh $ACTION_SH >/dev/null 2>&1")
+        val script = """
+            STATE=$STATE_DIR
+            CONF=${'$'}STATE/config.conf
+            PIDF=${'$'}STATE/opensungd.pid
+            if [ -f "${'$'}PIDF" ]; then
+                kill "${'$'}(cat "${'$'}PIDF" 2>/dev/null)" 2>/dev/null
+                sleep 1
+                rm -f "${'$'}PIDF"
+            fi
+            if grep -qE '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*0' "${'$'}CONF" 2>/dev/null; then
+                exit 0
+            fi
+            case "${'$'}(getprop ro.product.cpu.abi 2>/dev/null)" in
+                armeabi*) ABI=armeabi-v7a ;;
+                *) ABI=arm64-v8a ;;
+            esac
+            BIN=$MODULE_DIR/bin/${'$'}ABI/opensungd
+            [ -f "${'$'}BIN" ] || BIN=$MODULE_DIR/bin/arm64-v8a/opensungd
+            [ -f "${'$'}BIN" ] || exit 1
+            chmod 755 "${'$'}BIN" 2>/dev/null
+            "${'$'}BIN" -c "${'$'}CONF" -s "${'$'}STATE" </dev/null >/dev/null 2>&1 &
+            # let the daemon write its pidfile before the app asks for status
+            sleep 1
+        """.trimIndent()
+        Root.su(script)
     }
 
     /** key=value pairs from the status file the daemon rewrites as it works. */

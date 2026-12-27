@@ -1172,6 +1172,64 @@ static void test_btn_config(void)
  * key (tip down, eraser, in range) must never be mistaken for a press, or every
  * stroke would fire an action.
  */
+static void test_pen_swipes(void)
+{
+    struct swipe_state s;
+    struct config c;
+    struct btnstate b;
+
+    swipe_reset(&s);
+    swipe_button(&s, 1, 1);
+    CHECK(s.active);
+    CHECK(swipe_feed(&s, ABS_X, 500, 70, 70) == SWIPE_NONE); /* one axis only */
+    CHECK(swipe_feed(&s, ABS_Y, 500, 70, 70) == SWIPE_NONE); /* just arrived */
+    CHECK(swipe_feed(&s, ABS_X, 400, 70, 70) == SWIPE_LEFT);
+    s.moved = 1;
+    CHECK(swipe_name(SWIPE_LEFT) != NULL);
+    CHECK(swipe_feed(&s, ABS_X, 700, 70, 70) == SWIPE_NONE); /* one per press */
+    swipe_button(&s, 0, 1);
+    CHECK(!s.active);
+
+    swipe_button(&s, 1, 1);
+    CHECK(swipe_feed(&s, ABS_X, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_Y, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_Y, 650, 70, 70) == SWIPE_DOWN);
+    swipe_button(&s, 0, 1);
+
+    swipe_button(&s, 1, 1);
+    CHECK(swipe_feed(&s, ABS_Y, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_X, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_Y, 350, 70, 70) == SWIPE_UP);
+    swipe_button(&s, 0, 1);
+
+    swipe_button(&s, 1, 1);
+    CHECK(swipe_feed(&s, ABS_X, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_Y, 500, 70, 70) == SWIPE_NONE);
+    CHECK(swipe_feed(&s, ABS_X, 700, 70, 70) == SWIPE_RIGHT);
+    swipe_button(&s, 0, 1);
+
+    /* half-distance movement prevents a long press from also firing */
+    cfg_defaults(&c);
+    btn_init(&b);
+    CHECK(btn_step(&b, 1, 1000, &c) == BTN_GESTURE_NONE);
+    b.suppress = 1;
+    CHECK(btn_step(&b, -1, 2000, &c) == BTN_GESTURE_NONE);
+    CHECK(btn_step(&b, 0, 2100, &c) == BTN_GESTURE_NONE);
+    CHECK(!b.suppress);
+
+    swipe_button(&s, 1, 0);
+    CHECK(!s.active);
+    cfg_defaults(&c);
+    CHECK(c.pen_swipes == 1);
+    CHECK(c.swipe_distance_pct == 7);
+    CHECK(cfg_apply(&c, "pen_swipes", "0") == 0);
+    CHECK(!c.pen_swipes);
+    CHECK(cfg_apply(&c, "swipe_distance_pct", "1000") == 0);
+    CHECK(c.swipe_distance_pct == 7);
+    CHECK(cfg_apply(&c, "swipe_distance_pct", "12") == 0);
+    CHECK(c.swipe_distance_pct == 12);
+}
+
 static void test_btn_discovery(void)
 {
     struct config c;
@@ -1263,6 +1321,7 @@ int main(void)
     test_pen_class();
     test_btn_gestures();
     test_btn_config();
+    test_pen_swipes();
     test_btn_discovery();
     test_exclude_matches();
 

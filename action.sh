@@ -82,6 +82,7 @@ echo
 echo "--- pen button and exceptions ---"
 getc() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" 2>/dev/null | tail -1; }
 echo "button:   code $(getc pen_button_code) (tap $(getc tap_ms) ms, gaps $(getc multi_gap_ms) ms, hold $(getc hold_ms) ms)"
+echo "swipes:   $(getc pen_swipes) (distance $(getc swipe_distance_pct)% of digitiser axis)"
 if [ -f "$STATE/foreground" ]; then
     echo "in front: $(cat "$STATE/foreground" 2>/dev/null)"
 else

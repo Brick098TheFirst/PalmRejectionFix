@@ -23,6 +23,29 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Opensung">
 
+        <!--
+          Smart Select / Screen Write / Quick Note. The capture workspace is a task of
+          its own: it opens over the current app, does not appear in Recents and keeps
+          the floating menu service alive beneath it.
+        -->
+        <activity
+            android:name=".capture.CaptureActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Opensung capture"
+            android:launchMode="singleTop" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"

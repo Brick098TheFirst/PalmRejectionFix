@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The service exists for one thing: performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT).
-  It asks for no events and no window content, so it does not watch anything, and the
-  module enables it with root so the accessibility settings dialog never appears.
+  The service asks for global screenshots and supplies editable frames to Smart Select
+  and Screen Write. It asks for no window content, so it does not inspect UI text, and
+  the module enables it with root so the accessibility settings dialog never appears.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/a11y_description"
@@ -10,4 +10,5 @@
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="0"
-    android:canRetrieveWindowContent="false" />
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true" />

@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     onTogglePalmRejection = ::setPalmRejection,
                     onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
                     onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
+                    onToggleAutoOpen = { on -> savePrefs(state.prefs.copy(autoOpenMenu = on)) },
+                    onToggleSnap = { on -> savePrefs(state.prefs.copy(iconSnapEdges = on)) },
                     onPosition = { x, y ->
                         savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
                     },
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
                     onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
                     onSlotClick = ::openPicker,
                     onClearSlot = ::clearSlot,
-                    onRefresh = { refresh() },
+                    onRefresh = { Root.retry(); refresh() },
                     onRequestOverlay = ::requestOverlay,
                     onStartService = { startHoverService() },
                     onConfig = ::setConfig,
@@ -198,6 +200,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Re-read everything; root is a cached shell, so this is cheap. */
     private fun refresh() {
         lifecycleScope.launch {
             val fresh = withContext(Dispatchers.IO) {

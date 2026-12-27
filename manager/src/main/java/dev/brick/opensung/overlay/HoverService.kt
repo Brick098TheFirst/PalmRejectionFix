@@ -20,6 +20,7 @@ import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.PenButton
+import dev.brick.opensung.capture.CaptureWorkspace
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Screenshot
 import dev.brick.opensung.core.Slot
@@ -48,6 +49,10 @@ class HoverService : Service() {
     private var prefsCache = Prefs()
     private var lastPing = 0L
     private var penNear = false
+
+    /** A capture is starting: keep the icon/menu out of the screenshot and off screen. */
+    private var captureHold = false
+    private var captureToken = 0
 
     /**
      * A hand touched the screen: the icon and the menu are gone until the pen comes back.
@@ -100,6 +105,7 @@ class HoverService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_FINGER -> {
+                if (captureHold) return START_STICKY
                 // A finger anywhere: the open menu and the icon both go, and stay gone
                 // until the pen comes back. Only when the menu is open, though - a palm
                 // landing while the pen writes is a finger contact too, and the icon is
@@ -118,7 +124,14 @@ class HoverService : Service() {
                 val now = System.currentTimeMillis()
                 lastPing = now
                 // a fresh approach, not a heartbeat: the pen is back in play
-                if (near && !penNear) suspended = false
+                val fresh = near && !penNear
+                if (fresh) {
+                    suspended = false
+                    if (!captureHold && prefsCache.autoOpenMenu && prefsCache.iconEnabled) {
+                        if (!overlay.iconVisible) overlay.showIcon()
+                        overlay.showMenu()
+                    }
+                }
                 lastActivity = now
                 penNear = near
                 // the pen leaving range starts the ten-second timer, it does not
@@ -127,6 +140,13 @@ class HoverService : Service() {
             }
 
             ACTION_RELOAD -> applyPrefs()
+
+            ACTION_PIN -> {
+                intent.getStringExtra(EXTRA_PATH)?.let { path ->
+                    overlay.pinImage(path)
+                    lastActivity = System.currentTimeMillis()
+                }
+            }
 
             ACTION_PENBUTTON -> {
                 suspended = false
@@ -163,6 +183,7 @@ class HoverService : Service() {
      */
     private fun updateOverlay(now: Long) {
         penInRange = penNear
+        if (captureHold) return
         if (suspended) {
             if (overlay.menuVisible) overlay.hideMenu()
             if (overlay.iconVisible) overlay.hideIcon()
@@ -231,11 +252,39 @@ class HoverService : Service() {
 
             ACTION_MENU -> toggleMenu()
 
+            "select", "write", "note" -> launchCapture(slot)
+
             // "palm" flips config.conf and restarts the daemon, which needs root and
             // therefore a thread of its own
             ACTION_PALM -> thread(name = "palm") {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) handler.post { toast(message) }
+            }
+        }
+    }
+
+    /**
+     * Capture tools are an app action but the overlay windows belong to this service.
+     * Take them down first, give the compositor a frame so the floating pen is not in
+     * the image, then open the editor; restore the icon when capture settles.
+     */
+    private fun launchCapture(slot: Slot) {
+        captureHold = true
+        val token = ++captureToken
+        overlay.hideMenu(animated = false)
+        overlay.hideIcon(animated = false)
+        fun release() {
+            if (token != captureToken) return
+            captureHold = false
+            lastActivity = System.currentTimeMillis()
+            updateOverlay(lastActivity)
+        }
+        // never leave the pen menu hidden because a capture callback was never delivered
+        handler.postDelayed({ if (captureHold) release() }, 6000)
+        thread(name = "capture-start") {
+            Thread.sleep(140)
+            CaptureWorkspace.launch(this, slot) {
+                handler.post { release() }
             }
         }
     }
@@ -287,8 +336,13 @@ class HoverService : Service() {
             val prefs = Store.load(this)
             val foreground = Foreground.current(this)
             if (foreground != null && prefs.exemptButton.contains(foreground)) return@thread
-            if (prefs.action(gesture).type == ACTION_MENU) {
+            val action = prefs.action(gesture)
+            if (action.type == ACTION_MENU) {
                 handler.post { toggleMenu() }
+                return@thread
+            }
+            if (action.type == "select" || action.type == "write" || action.type == "note") {
+                handler.post { launchCapture(action) }
                 return@thread
             }
             val message = PenButton.perform(this, gesture, prefs)
@@ -370,8 +424,10 @@ class HoverService : Service() {
         const val ACTION_PENBUTTON = "dev.brick.opensung.action.PENBUTTON"
         /** A finger touched the screen: hide the pen-only windows at once. */
         const val ACTION_FINGER = "dev.brick.opensung.action.FINGER"
+        const val ACTION_PIN = "dev.brick.opensung.action.PIN"
         const val EXTRA_NEAR = "near"
         const val EXTRA_GESTURE = "gesture"
+        const val EXTRA_PATH = "path"
 
         private const val CHANNEL_ID = "hover"
         private const val NOTIFICATION_ID = 41

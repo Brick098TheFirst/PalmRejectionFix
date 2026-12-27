@@ -7,14 +7,16 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -75,52 +76,85 @@ fun DrawTestScreen(onBack: () -> Unit) {
     }
 
     FullScreenDialog(title = "Draw test", onDismiss = onBack) { modifier ->
-        Column(modifier.padding(horizontal = 8.dp)) {
-            SectionCard {
-                InfoRow("Pen in range", if (hover) "yes" else "no")
-                InfoRow("Pen strokes", "${stats.pen}")
-                InfoRow(
-                    "Finger touches while the pen was up",
-                    if (stats.leaks == 0) "0 · nothing got through" else "${stats.leaks} · leaked",
+        Column(modifier.padding(horizontal = 12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            ) {
+                StatusBadge(
+                    text = if (hover) "Pen hovering" else "Pen away",
+                    container = if (hover) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    content = if (hover) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                InfoRow("Finger touches in total", "${stats.fingers}")
+                StatusBadge(
+                    text = if (running) "Service running" else "Service stopped",
+                    container = if (running) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.errorContainer,
+                    content = if (running) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                MetricCard("Pen strokes", "${stats.pen}", Modifier.weight(1f))
+                MetricCard("Finger touches", "${stats.fingers}", Modifier.weight(1f))
+                MetricCard(
+                    label = "Leaks",
+                    value = if (stats.leaks == 0) "0 ✓" else "${stats.leaks}",
+                    valueColor = if (stats.leaks == 0) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Note(
                 if (!running) {
                     "The hover service is not running, so a finger cannot be judged " +
-                        "against the pen: start it from the warning at the top of the app " +
+                        "against the pen. Start it from the warning at the top of the app " +
                         "first. The pen still draws here."
                 } else {
                     "Draw with the pen, then rest your hand on the screen with the pen " +
-                        "hovering. Red dots mean the daemon let a finger through - it " +
-                        "should not happen, and a count of zero is the pass."
+                        "hovering. Red dots are leaks — zero is the pass."
                 }
             )
-            AndroidView(
-                factory = { context ->
-                    DrawPad(context).also { view ->
-                        view.penInRange = { HoverService.penInRange }
-                        view.onStats = { stats = it }
-                        pad = view
-                    }
-                },
-                update = { view ->
-                    view.canvasColor = canvasColor
-                    view.penColor = penColor
-                },
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(
+                    1.dp,
+                    if (stats.leaks > 0) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.outlineVariant,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(18.dp)),
-            )
+                    .padding(vertical = 6.dp),
+            ) {
+                AndroidView(
+                    factory = { context ->
+                        DrawPad(context).also { view ->
+                            view.penInRange = { HoverService.penInRange }
+                            view.onStats = { stats = it }
+                            pad = view
+                        }
+                    },
+                    update = { view ->
+                        view.canvasColor = canvasColor
+                        view.penColor = penColor
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                FilledTonalButton(onClick = { pad?.clear() }) { Text("Clear") }
+                FilledTonalButton(onClick = { pad?.clear() }) { Text("Clear pad") }
             }
         }
     }

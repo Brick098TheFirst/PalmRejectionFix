@@ -1,13 +1,25 @@
 package dev.brick.opensung.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
 
@@ -15,11 +27,8 @@ import dev.brick.opensung.R
 data class ConfigOption(val title: String, val value: String, val detail: String)
 
 /**
- * The palm rejection: what the daemon does while the pen is in range, and the few
- * things about it that are worth a switch.
- *
- * Every row here writes one key in `config.conf` and restarts the daemon, so what the
- * screen shows is what the daemon is running with - nothing is simulated in the app.
+ * The palm-rejection dashboard: live state first, then the few switches that change
+ * daemon behaviour, with diagnostics and maintenance below.
  */
 @Composable
 fun PalmTab(
@@ -32,85 +41,180 @@ fun PalmTab(
     modifier: Modifier = Modifier,
 ) {
     val config = state.config
-    Column(modifier.verticalScroll(rememberScrollState())) {
-        SectionCard {
-            ToggleRow(
-                title = "Palm rejection",
-                checked = state.enabled,
-                onChange = onToggle,
-                detail = state.palmSummary(),
+    val blocking = state.status["state"] == "blocking"
+    val penTypeIndex = PEN_TYPES.indexOfFirst { it.value == config["pen_type"] }.coerceAtLeast(0)
+    val releaseIndex = RELEASE.indexOfFirst { it.value == config["release_ms"] }.coerceAtLeast(2)
+
+    PageScroller(modifier) {
+        // --- hero status ----------------------------------------------------
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = if (state.enabled) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            border = BorderStroke(
+                1.dp,
+                if (state.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(
+                        icon = painterResource(R.drawable.ic_palm),
+                        size = 48,
+                        container = if (state.enabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        },
+                        tint = if (state.enabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Palm rejection",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.enabled) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                        Text(
+                            text = if (state.enabled) "Fingers are blocked while the S Pen hovers"
+                            else "Disabled — fingers are never blocked",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.enabled) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    Switch(checked = state.enabled, onCheckedChange = onToggle)
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusBadge(
+                        text = if (blocking) "Blocking now" else "Idle",
+                        container = if (blocking) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
+                        },
+                        content = if (blocking) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else if (state.enabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    StatusBadge(
+                        text = state.penTypeSummary(),
+                        container = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                        content = if (state.enabled) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // --- live metrics ---------------------------------------------------
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            MetricCard(
+                label = "Pen device",
+                value = state.status["pen_device"] ?: "—",
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                label = "Fingers caught",
+                value = state.status["swallowed_touch_events"] ?: "0",
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                label = "State",
+                value = state.status["state"] ?: "idle",
+                modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Stuck?") {
-            NavRow(
-                title = "Finger input does not come back",
-                detail = "Restarts the daemon, which lets go of the touchscreen. " +
-                    "Use it when the hand stops working while the pen is away.",
-                icon = painterResource(R.drawable.ic_restart),
-                onClick = onFixFingers,
-            )
-        }
-
+        // --- pen ------------------------------------------------------------
         SectionCard(title = "Pen") {
-            ChipRow(
+            SegmentedOptions(
                 options = PEN_TYPES.map { it.title },
-                selectedIndex = PEN_TYPES.indexOfFirst { it.value == config["pen_type"] }
-                    .coerceAtLeast(0),
+                selectedIndex = penTypeIndex,
                 onSelect = { onConfig("pen_type", PEN_TYPES[it].value) },
             )
-            Note(PEN_TYPES.firstOrNull { it.value == config["pen_type"] }?.detail ?: PEN_TYPES[0].detail)
+            Spacer(Modifier.height(6.dp))
+            Note(PEN_TYPES[penTypeIndex].detail)
         }
 
+        // --- blocking timings ----------------------------------------------
         SectionCard(title = "Blocking") {
-            SectionTitle("Finger input returns")
-            ChipRow(
+            SectionTitle("Fingers return after")
+            SegmentedOptions(
                 options = RELEASE.map { it.title },
-                selectedIndex = RELEASE.indexOfFirst { it.value == config["release_ms"] }
-                    .coerceAtLeast(0),
+                selectedIndex = releaseIndex,
                 onSelect = { onConfig("release_ms", RELEASE[it].value) },
-                perRow = 4,
             )
-            Note(
-                RELEASE.firstOrNull { it.value == config["release_ms"] }?.detail
-                    ?: RELEASE[2].detail
-            )
-
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
+            Note(RELEASE[releaseIndex].detail)
+            Spacer(Modifier.height(6.dp))
             ToggleRow(
                 title = "Release when the screen is off",
                 checked = config["watch_screen"] != "0",
                 onChange = { on -> onConfig("watch_screen", if (on) "1" else "0") },
-                detail = "So a pen resting on a sleeping tablet cannot eat the touch that " +
-                    "wakes it. Turn this off only if the panel is reported lit while it is dark.",
+                detail = "Stops a pen resting on a sleeping tablet from eating the touch that wakes it.",
+                icon = painterResource(R.drawable.ic_screenshot),
             )
             ToggleRow(
                 title = "Ignore a docked pen",
                 checked = config["skip_while_docked"] != "0",
                 onChange = { on -> onConfig("skip_while_docked", if (on) "1" else "0") },
-                detail = "A Bluetooth pen reports charging while it is stuck to the back of " +
-                    "the tablet; blocking then would be a ghost.",
+                detail = "A charging Bluetooth pen on the back of the tablet does not block.",
+                icon = painterResource(R.drawable.ic_stylus),
             )
         }
 
-        SectionCard(title = "Behaviour") {
+        // --- live details ---------------------------------------------------
+        SectionCard(title = "Live details") {
             InfoRow(
                 title = "Hover timeout",
-                detail = state.status["hover_idle_ms"]?.let { "$it ms of silence before the pen counts as gone" }
+                detail = state.status["hover_idle_ms"]
+                    ?.let { "$it ms of silence before the pen counts as gone" }
                     ?: "read from the daemon",
             )
             InfoRow(
-                title = "Last block",
+                title = "Last decision",
                 detail = state.status["not_blocking_because"]?.takeIf { it != "-" }
                     ?: "blocking normally",
             )
             InfoRow(
-                title = "Fingers caught",
-                detail = "${state.status["swallowed_touch_events"] ?: "0"} touch events blocked so far",
+                title = "Pen button",
+                detail = state.status["pen_button"] ?: "auto (no button seen yet)",
             )
         }
 
-        SectionCard {
+        // --- shortcuts ------------------------------------------------------
+        SectionCard(title = "Apps & maintenance") {
             NavRow(
                 title = "App exceptions",
                 detail = "${state.prefs.exemptPalm.size} apps keep finger input",
@@ -122,6 +226,15 @@ fun PalmTab(
                 detail = "Rewrites config.conf; your app exceptions are kept",
                 icon = painterResource(R.drawable.ic_restart),
                 onClick = onReset,
+            )
+        }
+
+        SectionCard(title = "Stuck?") {
+            NavRow(
+                title = "Finger input does not come back",
+                detail = "Restart the daemon, which releases the touchscreen. Use it only when the hand stops working with the pen away.",
+                icon = painterResource(R.drawable.ic_restart),
+                onClick = onFixFingers,
             )
         }
     }

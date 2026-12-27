@@ -20,7 +20,6 @@ object Daemon {
      * be brought back - the caller shows the outcome rather than assuming success.
      */
     fun restart(): Boolean {
-        Root.su("kill \$(cat ${ModuleConfig.STATE_DIR}/opensungd.pid) 2>/dev/null; sleep 1")
         ModuleConfig.applyNow()
         return ModuleConfig.daemonRunning()
     }

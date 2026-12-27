@@ -1,24 +1,33 @@
 package dev.brick.opensung.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.Prefs
 
 /**
- * The pen: what the side button does.
+ * Pen controls: what the side button does, directional button swipes, and the draw test.
  *
- * The cursor is not here: it is a static framework overlay, chosen with the volume
- * keys while the module flashes, and a static overlay cannot be swapped without a
- * reboot - so a setting for it would be a lie.
+ * Gesture actions are edited in the same picker as menu slots, so an app, a capture tool
+ * or a system key can be assigned anywhere without learning a second UI.
  */
 @Composable
 fun PenTab(
@@ -26,40 +35,134 @@ fun PenTab(
     state: ManagerState,
     onEditGesture: (Gesture) -> Unit,
     onOpenDrawTest: () -> Unit,
+    onConfig: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    val swipesOn = state.config["pen_swipes"]?.let { it != "0" } ?: true
+    val secondary = (0 until 4).map { Gesture.entries[it] }
+    val swipes = (4 until Gesture.entries.size).map { Gesture.entries[it] }
+
+    PageScroller(modifier) {
+        // --- hero status ----------------------------------------------------
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge(
+                    icon = painterResource(R.drawable.ic_stylus),
+                    size = 48,
+                    container = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "S Pen toolkit",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = "Tap, hold and swipe actions use raw pen input — no Bluetooth remote needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    StatusBadge(
+                        text = state.penButton(),
+                        container = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
+                        content = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+            }
+        }
+
+        // --- button gestures -------------------------------------------------
         SectionCard(title = "Pen button") {
-            NavRow(
-                title = "Button",
-                detail = state.penButton(),
-                icon = painterResource(R.drawable.ic_touch),
-                onClick = {},
-            )
-            Spacer(Modifier.height(4.dp))
-            Gesture.entries.forEach { gesture ->
+            Gesture.entries.take(4).forEach { gesture ->
+                val action = prefs.action(gesture)
                 NavRow(
                     title = gesture.title,
-                    detail = actionTitle(prefs.action(gesture)),
+                    detail = actionTitle(action),
+                    icon = painterResource(actionIcon(action)),
+                    trailing = if (action.type.isEmpty()) "Unassigned" else "Edit",
                     onClick = { onEditGesture(gesture) },
+                )
+            }
+            Note(
+                "Tap, double/triple tap and hold are timed by the daemon. A mapped action " +
+                    "runs only when the app in front is not in the pen-button exception list."
+            )
+        }
+
+        // --- directional button swipes --------------------------------------
+        SectionCard(title = "Air-style swipes") {
+            ToggleRow(
+                title = "Hold button + move pen",
+                checked = swipesOn,
+                onChange = { onConfig("pen_swipes", if (it) "1" else "0") },
+                detail = "Works with passive EMR and Bluetooth pens: hold the side button, then swipe across the digitiser.",
+                icon = painterResource(R.drawable.ic_stylus),
+            )
+            if (swipesOn) {
+                Spacer(Modifier.height(4.dp))
+                swipes.forEach { gesture ->
+                    val action = prefs.action(gesture)
+                    NavRow(
+                        title = gesture.title,
+                        detail = actionTitle(action),
+                        icon = painterResource(actionIcon(action)),
+                        trailing = if (action.type.isEmpty()) "Unassigned" else "Edit",
+                        onClick = { onEditGesture(gesture) },
+                    )
+                }
+                Note(
+                    "One swipe fires one action per press. Moving half a swipe cancels Hold, " +
+                        "so directional actions and hold never fire together by accident."
                 )
             }
         }
 
-        SectionCard(title = "Test") {
+        // --- test ------------------------------------------------------------
+        SectionCard(title = "Verify it works") {
             NavRow(
                 title = "Draw test",
-                detail = "Pen draws, a finger must not - counts anything that leaks through",
+                detail = "Pen draws, a finger must not. Counts any touch that leaks through.",
                 icon = painterResource(R.drawable.ic_touch),
+                trailing = "Open",
                 onClick = onOpenDrawTest,
             )
         }
     }
 }
 
+fun actionIcon(action: dev.brick.opensung.core.Slot): Int = when (action.type) {
+    "app" -> R.drawable.ic_apps
+    "screenshot", "select" -> R.drawable.ic_screenshot
+    "write", "key" -> R.drawable.ic_touch
+    "note" -> R.drawable.ic_pen
+    "menu" -> R.drawable.ic_apps
+    "palm" -> R.drawable.ic_palm
+    else -> R.drawable.ic_stylus
+}
+
 fun actionTitle(action: dev.brick.opensung.core.Slot): String = when (action.type) {
     "app" -> action.label.ifBlank { action.value }
     "screenshot" -> "Screenshot"
+    "select" -> "Smart select"
+    "write" -> "Screen write"
+    "note" -> "Quick note"
     "key" -> dev.brick.opensung.core.PenButton.keyTitle(action.value)
     "menu" -> "Pen menu"
     "palm" -> "Palm rejection"

@@ -22,6 +22,10 @@ enum class Gesture(val key: String, val title: String) {
     DOUBLE("double", "Double tap"),
     TRIPLE("triple", "Triple tap"),
     HOLD("hold", "Hold"),
+    LEFT("left", "Swipe left"),
+    RIGHT("right", "Swipe right"),
+    UP("up", "Swipe up"),
+    DOWN("down", "Swipe down"),
     ;
 
     companion object {
@@ -69,10 +73,10 @@ enum class MenuLayout(val key: String, val title: String) {
 
 /** What the menu and the icon do when they appear. */
 enum class MenuAnimation(val key: String, val title: String, val detail: String) {
-    SCALE("scale", "Scale", "Grows out of the icon with a spring."),
-    FADE("fade", "Fade", "Just appears. The quietest of the four."),
-    SLIDE("slide", "Slide", "Slides out of the icon towards the middle of the screen."),
-    DROP("drop", "Drop", "Falls the last few pixels and settles, like a sheet being laid down."),
+    SCALE("scale", "Scale", "Grows out of the icon-facing edge with a spring; rows cascade in."),
+    FADE("fade", "Fade", "A calm, staggered fade. The quietest of the four."),
+    SLIDE("slide", "Slide", "Slides out from the icon; ring bubbles travel outward with it."),
+    DROP("drop", "Drop", "Drops into place with a soft overshoot, both card and ring."),
     ;
 
     companion object {
@@ -98,7 +102,7 @@ enum class MenuLook(val key: String, val title: String) {
 }
 
 /**
- * Everything the app owns: the icon, the five menu slots, the four pen-button
+ * Everything the app owns: the icon, the eight menu slots, the eight pen-button
  * gestures, the per-app exceptions and the app's own theme. The pen cursor is not
  * here on purpose - it is a static overlay, chosen while the module is flashed.
  *
@@ -108,6 +112,10 @@ enum class MenuLook(val key: String, val title: String) {
  */
 data class Prefs(
     val iconEnabled: Boolean = true,
+    /** Show the pen menu as soon as the S Pen enters hover range (Air-command style). */
+    val autoOpenMenu: Boolean = false,
+    /** Let the pen icon rest against the nearest side when dropped. */
+    val iconSnapEdges: Boolean = false,
     /**
      * Hide the icon ten seconds after the pen stops. Off by default: with the pen
      * away nothing can bring the icon back, so hiding it would leave a finger with no
@@ -192,6 +200,8 @@ object Store {
         prefs.penActions.forEach { (key, slot) -> actions.put(key, slotJson(slot)) }
         return JSONObject()
             .put("iconEnabled", prefs.iconEnabled)
+            .put("autoOpenMenu", prefs.autoOpenMenu)
+            .put("iconSnapEdges", prefs.iconSnapEdges)
             .put("iconIdleHide", prefs.iconIdleHide)
             .put("xFraction", prefs.xFraction.toDouble())
             .put("yFraction", prefs.yFraction.toDouble())
@@ -256,6 +266,8 @@ object Store {
 
         Prefs(
             iconEnabled = json.optBoolean("iconEnabled", true),
+            autoOpenMenu = json.optBoolean("autoOpenMenu", false),
+            iconSnapEdges = json.optBoolean("iconSnapEdges", false),
             iconIdleHide = json.optBoolean("iconIdleHide", false),
             xFraction = xFraction.coerceIn(0f, 1f),
             yFraction = yFraction.coerceIn(0f, 1f),

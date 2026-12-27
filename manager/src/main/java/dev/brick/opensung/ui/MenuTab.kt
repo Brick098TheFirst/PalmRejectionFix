@@ -1,15 +1,26 @@
 package dev.brick.opensung.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
 import dev.brick.opensung.core.MenuAnimation
@@ -17,8 +28,9 @@ import dev.brick.opensung.core.MenuLayout
 import dev.brick.opensung.core.MenuLook
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Slot
+import kotlin.math.roundToInt
 
-/** The floating menu and the icon itself. */
+/** The floating menu, its eight shortcuts, and the icon's appearance and position. */
 @Composable
 fun MenuTab(
     prefs: Prefs,
@@ -26,6 +38,8 @@ fun MenuTab(
     onClearSlot: (Int) -> Unit,
     onToggleIcon: (Boolean) -> Unit,
     onToggleIdleHide: (Boolean) -> Unit,
+    onToggleAutoOpen: (Boolean) -> Unit,
+    onToggleSnap: (Boolean) -> Unit,
     onPosition: (Float, Float) -> Unit,
     onLayout: (MenuLayout) -> Unit,
     onMenuText: (Boolean) -> Unit,
@@ -33,127 +47,231 @@ fun MenuTab(
     onLook: (MenuLook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.verticalScroll(rememberScrollState())) {
-        SectionCard(title = "Menu") {
+    PageScroller(modifier) {
+        // --- shortcuts -------------------------------------------------------
+        SectionCard(title = "Menu shortcuts") {
             prefs.slots.forEachIndexed { index, slot ->
-                NavRow(
-                    title = slotTitle(slot),
-                    detail = if (slot.type.isEmpty()) "Empty" else null,
-                    icon = painterResource(R.drawable.ic_apps),
-                    onClick = { if (slot.type.isEmpty()) onSlotClick(index) else onClearSlot(index) },
+                SlotRow(
+                    index = index,
+                    slot = slot,
+                    onClick = { onSlotClick(index) },
+                    onClear = { onClearSlot(index) },
                 )
             }
             Note(
-                "Tap an empty entry to choose what it does - an app, or a system action " +
-                    "like Screenshot. Tap a filled one to clear it."
+                "Tap any shortcut to assign an app or a pen tool. Clear removes it without " +
+                    "closing the editor. Up to eight shortcuts fill every menu shape."
             )
         }
 
-        SectionCard(title = "Icon") {
+        // --- icon behaviour --------------------------------------------------
+        SectionCard(title = "Floating icon") {
             ToggleRow(
                 title = "Show icon",
                 checked = prefs.iconEnabled,
                 onChange = onToggleIcon,
+                icon = painterResource(R.drawable.ic_pen),
+                detail = "The pen disc and floating menu are available while this is on.",
+            )
+            ToggleRow(
+                title = "Air-command style",
+                checked = prefs.autoOpenMenu,
+                onChange = onToggleAutoOpen,
+                icon = painterResource(R.drawable.ic_apps),
+                detail = "Open the menu automatically as soon as the S Pen enters hover range.",
             )
             ToggleRow(
                 title = "Hide when idle",
                 checked = prefs.iconIdleHide,
                 onChange = onToggleIdleHide,
-                detail = "Off: the icon stays on screen, so a finger can use it too. On: it " +
-                    "fades ten seconds after the pen stops, and only a pen brings it back.",
+                icon = painterResource(R.drawable.ic_touch),
+                detail = "Fade the icon ten seconds after pen activity stops. Only a fresh pen hover brings it back.",
             )
-            Note(
-                "Drag the icon anywhere on screen and it stays there - these two sliders " +
-                    "are the same position, for when you want it exact."
-            )
-            Text(
-                text = "Across",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 14.dp, top = 12.dp),
-            )
-            Slider(
-                value = prefs.xFraction,
-                onValueChange = { onPosition(it, prefs.yFraction) },
-                valueRange = 0f..1f,
-                modifier = Modifier.padding(horizontal = 14.dp),
-            )
-            Text(
-                text = "Down",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 14.dp, top = 12.dp),
-            )
-            Slider(
-                value = prefs.yFraction,
-                onValueChange = { onPosition(prefs.xFraction, it) },
-                valueRange = 0f..1f,
-                modifier = Modifier.padding(horizontal = 14.dp),
+            ToggleRow(
+                title = "Snap to side",
+                checked = prefs.iconSnapEdges,
+                onChange = onToggleSnap,
+                icon = painterResource(R.drawable.ic_stylus),
+                detail = "Glide the dropped icon to the nearer left/right edge. Off lets it rest anywhere.",
             )
         }
 
-        SectionCard(title = "Menu style") {
-            SectionTitle("Shape")
-            ChipRow(
-                options = MenuLayout.entries.map { it.title },
-                selectedIndex = MenuLayout.entries.indexOf(prefs.menuLayout).coerceAtLeast(0),
-                onSelect = { onLayout(MenuLayout.entries[it]) },
-                perRow = 4,
+        // --- position --------------------------------------------------------
+        SectionCard(title = "Icon position") {
+            PositionSlider(
+                label = "Across",
+                value = prefs.xFraction,
+                onChange = { onPosition(it, prefs.yFraction) },
+            )
+            PositionSlider(
+                label = "Down",
+                value = prefs.yFraction,
+                onChange = { onPosition(prefs.xFraction, it) },
             )
             Note(
-                when (prefs.menuLayout) {
-                    MenuLayout.LIST ->
-                        "A card beside the icon: the app's icon and its name, one per row."
-                    MenuLayout.RADIAL ->
-                        "A ring of entries around the icon, as many as you have slots - up to " +
-                            "eight. Icons only, and the icon moves aside if the ring would run " +
-                            "off the screen."
-                    MenuLayout.GRID ->
-                        "A two-column card of icons. No names, so it stays out of the way."
-                    MenuLayout.STRIP ->
-                        "One row of icons beside the icon. The smallest menu there is."
-                }
+                "These sliders and dragging the icon edit the same two values, so they can " +
+                    "never disagree. You can also drag the icon directly over another app."
+            )
+        }
+
+        // --- shape -----------------------------------------------------------
+        SectionCard(title = "Menu shape") {
+            val layouts = MenuLayout.entries
+            SelectableTileGrid(
+                items = layouts.map { layout ->
+                    Triple(layout.title, layoutDetail(layout), layout == prefs.menuLayout)
+                },
+                onSelect = { onLayout(layouts[it]) },
             )
             if (prefs.menuLayout.hasLabels) {
+                Spacer(Modifier.height(6.dp))
                 ToggleRow(
-                    title = "Labels",
+                    title = "Show labels",
                     checked = prefs.menuText,
                     onChange = onMenuText,
-                    detail = "Off: the app's icon alone, no name beside it.",
+                    detail = "List only: draw the app name beside each icon.",
                 )
             }
+        }
 
-            SectionTitle("Look")
-            ChipRow(
-                options = MenuLook.entries.map { it.title },
-                selectedIndex = MenuLook.entries.indexOf(prefs.menuLook).coerceAtLeast(0),
-                onSelect = { onLook(MenuLook.entries[it]) },
-                perRow = 3,
+        // --- look ------------------------------------------------------------
+        SectionCard(title = "Look") {
+            val looks = MenuLook.entries
+            SegmentedOptions(
+                options = looks.map { it.title },
+                selectedIndex = looks.indexOf(prefs.menuLook).coerceAtLeast(0),
+                onSelect = { onLook(looks[it]) },
             )
-            Note(
-                when (prefs.menuLook) {
-                    MenuLook.DARK -> "Dark plates with white icons. Reads over anything."
-                    MenuLook.LIGHT -> "Light plates with dark icons, for a bright page."
-                    MenuLook.GLASS -> "Half see-through dark plates. Prettiest over text."
-                }
-            )
+            Spacer(Modifier.height(6.dp))
+            Note(lookDetail(prefs.menuLook))
+        }
 
-            SectionTitle("Animation")
-            ChipRow(
-                options = MenuAnimation.entries.map { it.title },
-                selectedIndex = MenuAnimation.entries.indexOf(prefs.menuAnimation).coerceAtLeast(0),
-                onSelect = { onAnimation(MenuAnimation.entries[it]) },
-                perRow = 4,
+        // --- animation -------------------------------------------------------
+        SectionCard(title = "Entrance animation") {
+            val animations = MenuAnimation.entries
+            SelectableTileGrid(
+                items = animations.map { animation ->
+                    Triple(animation.title, animationShort(animation), animation == prefs.menuAnimation)
+                },
+                onSelect = { onAnimation(animations[it]) },
             )
+            Spacer(Modifier.height(6.dp))
             Note(prefs.menuAnimation.detail)
         }
     }
 }
 
-private fun slotTitle(slot: Slot): String = when (slot.type) {
-    "app" -> slot.label.ifBlank { slot.value }
-    "screenshot" -> "Screenshot"
-    "key" -> dev.brick.opensung.core.PenButton.keyTitle(slot.value)
-    "menu" -> "Pen menu"
-    "palm" -> "Palm rejection"
-    "" -> "Add"
-    else -> slot.type
+@Composable
+private fun SlotRow(index: Int, slot: Slot, onClick: () -> Unit, onClear: () -> Unit) {
+    val empty = slot.type.isEmpty()
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = if (empty) {
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 64.dp)
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(
+                icon = painterResource(if (empty) R.drawable.ic_apps else actionIcon(slot)),
+                container = if (empty) {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                tint = if (empty) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (empty) "Add shortcut" else actionTitle(slot),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (empty) {
+                        "Shortcut ${index + 1} • tap to choose"
+                    } else {
+                        "Shortcut ${index + 1} • ${slotKind(slot)}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!empty) {
+                TextButton(onClick = onClear) { Text("Clear") }
+            } else {
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PositionSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${(value * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = 0f..1f)
+    }
+}
+
+private fun slotKind(slot: Slot): String = when (slot.type) {
+    "app" -> "app"
+    "key" -> "system key"
+    "screenshot", "select", "write", "note" -> "pen tool"
+    "menu" -> "menu action"
+    "palm" -> "palm switch"
+    else -> "action"
+}
+
+private fun layoutDetail(layout: MenuLayout): String = when (layout) {
+    MenuLayout.LIST -> "Card with names"
+    MenuLayout.RADIAL -> "Bubbles around the icon"
+    MenuLayout.GRID -> "Two-column icons"
+    MenuLayout.STRIP -> "Single compact row"
+}
+
+private fun lookDetail(look: MenuLook): String = when (look) {
+    MenuLook.DARK -> "Dark plates with white icons. Reads over anything."
+    MenuLook.LIGHT -> "Light plates with dark icons, for a bright page."
+    MenuLook.GLASS -> "Half see-through dark plates. Prettiest over text."
+}
+
+private fun animationShort(animation: MenuAnimation): String = when (animation) {
+    MenuAnimation.SCALE -> "Spring from the icon"
+    MenuAnimation.FADE -> "Quiet staggered fade"
+    MenuAnimation.SLIDE -> "Glide from the icon"
+    MenuAnimation.DROP -> "Settle from above"
 }
