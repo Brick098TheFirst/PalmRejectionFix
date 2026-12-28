@@ -152,6 +152,7 @@ fun actionIcon(action: dev.brick.opensung.core.Slot): Int = when (action.type) {
     "screenshot", "select" -> R.drawable.ic_screenshot
     "write", "key" -> R.drawable.ic_touch
     "note" -> R.drawable.ic_pen
+    "math" -> R.drawable.ic_calculate
     "menu" -> R.drawable.ic_apps
     "palm" -> R.drawable.ic_palm
     else -> R.drawable.ic_stylus
@@ -163,6 +164,7 @@ fun actionTitle(action: dev.brick.opensung.core.Slot): String = when (action.typ
     "select" -> "Smart select"
     "write" -> "Screen write"
     "note" -> "Quick note"
+    "math" -> "Math solver"
     "key" -> dev.brick.opensung.core.PenButton.keyTitle(action.value)
     "menu" -> "Pen menu"
     "palm" -> "Palm rejection"

@@ -33,6 +33,8 @@ object CaptureWorkspace {
     const val SELECT = "select"
     const val WRITE = "write"
     const val NOTE = "note"
+    /** Quick Note with Math Solver already switched on. */
+    const val MATH = "math"
 
     private val capturing = AtomicBoolean(false)
 
@@ -64,7 +66,7 @@ object CaptureWorkspace {
     }
 
     /** Create a page without a screenshot: handwritten notes live separately from images. */
-    fun launchNote(context: Context, onDone: (() -> Unit)? = null) {
+    fun launchNote(context: Context, onDone: (() -> Unit)? = null, math: Boolean = false) {
         val appContext = context.applicationContext
         if (!capturing.compareAndSet(false, true)) {
             onDone?.invoke()
@@ -76,7 +78,7 @@ object CaptureWorkspace {
             val height = metrics.heightPixels.coerceAtLeast(1)
             val page = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             page.eraseColor(0xFFF9F8F4.toInt())
-            saveAndOpen(appContext, page, NOTE, onDone)
+            saveAndOpen(appContext, page, if (math) MATH else NOTE, onDone)
         }
     }
 
@@ -94,6 +96,7 @@ object CaptureWorkspace {
             SELECT -> launch(context, SELECT, onDone)
             WRITE -> launch(context, WRITE, onDone)
             NOTE -> launchNote(context, onDone)
+            MATH -> launchNote(context, onDone, math = true)
             else -> onDone?.invoke()
         }
     }
@@ -123,6 +126,7 @@ object CaptureWorkspace {
         val editorMode = when (mode) {
             SELECT -> SELECT
             NOTE -> NOTE
+            MATH -> MATH
             else -> WRITE
         }
         try {

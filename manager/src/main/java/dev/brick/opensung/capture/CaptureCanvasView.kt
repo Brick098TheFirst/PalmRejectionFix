@@ -25,6 +25,10 @@ enum class SelectionShape { RECTANGLE, OVAL, LASSO }
  * white over dark screenshots. Fingers never modify the canvas.
  */
 class CaptureCanvasView(context: Context) : View(context) {
+    companion object {
+        /** Blue used for Math Solver answers, matching the familiar Samsung result colour. */
+        val ANSWER_BLUE: Int = Color.rgb(38, 132, 255)
+    }
     data class Sample(val x: Float, val y: Float, val pressure: Float = 0.5f)
     data class Mark(
         val points: List<Sample>,
@@ -32,6 +36,10 @@ class CaptureCanvasView(context: Context) : View(context) {
         val width: Float,
         val alpha: Float,
         val eraser: Boolean = false,
+        /** True for pen/highlighter strokes; the Math Solver only reads real ink. */
+        val penStyle: Boolean = true,
+        /** True for generated blue Math Solver ink; tapping it never re-solves. */
+        val resultInk: Boolean = false,
     )
     private val density = resources.displayMetrics.density
     private var source: Bitmap? = null
@@ -53,6 +61,17 @@ class CaptureCanvasView(context: Context) : View(context) {
     var brushTool = PenTool.PEN
     var brushColor = Color.rgb(255, 255, 255)
     var brushWidthDp = 4f
+    /** Math Solver: an equation stroke that ends in `=` is solved when the pen lifts,
+     *  and the answer is written in blue ink that supports the same editing as handwriting. */
+    var mathSolver = false
+    /** Called on the background recogniser thread with the page-space marks that make up
+     *  an equation (usually one line) and a callback that expects the recognised text. */
+    var onMathRecognise: ((List<Mark>, (List<String>) -> Unit) -> Unit)? = null
+    /** Called after the answer marks have been added so the editor can refresh undo/redo. */
+    var onMathResult: ((text: String, ok: Boolean) -> Unit)? = null
+    /** Text recognition result for the current equation, when Math Solver is off. */
+    var onRecognised: ((String) -> Unit)? = null
+    private var lastRecognisedMark: Mark? = null
     var onChanged: (() -> Unit)? = null
     var onPicked: ((String, Int) -> Unit)? = null
     private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -87,6 +106,18 @@ class CaptureCanvasView(context: Context) : View(context) {
         invalidate()
         onChanged?.invoke()
     }
+
+    /** Restore a snapshot from [previousMarks] (used by configuration changes). */
+    fun restoreMarks(previous: List<Mark>) {
+        marks = ArrayList(previous)
+        history.clear()
+        history.add(ArrayList(marks))
+        historyAt = 0
+        redo.clear()
+        selection = emptyList()
+        invalidate()
+        onChanged?.invoke()
+    }
     fun setSelectionShape(shape: SelectionShape) {
         if (selectionShape == shape) return
         selectionShape = shape
@@ -107,12 +138,104 @@ class CaptureCanvasView(context: Context) : View(context) {
     val hasSelection: Boolean get() = selectionReady(selection)
     fun undo() {
         if (historyAt <= 0) return
-        redo.add(ArrayList(marks.ifEmpty { history[historyAt] }))
+        // Push the state we are leaving (the current marks), not history[historyAt],
+        // so undo after e.g. Clear can be redone.
+        redo.add(ArrayList(marks))
         historyAt--
         marks = ArrayList(history[historyAt])
         current = null
         invalidate()
         onChanged?.invoke()
+    }
+
+    /** All page-space marks; used to save ink in note files / recognise equations. */
+    fun exportMarks(): List<Mark> = marks.toList()
+
+    /** Add generated ink on the caller's thread (used by tests and by Math Solver). */
+    fun addGeneratedMarks(generated: List<Mark>) {
+        if (generated.isEmpty()) return
+        marks.addAll(generated)
+        commit(appendCurrent = false)
+        invalidate()
+    }
+
+    /** Render just the horizontal band occupied by [strokes], padded, for OCR fallback. */
+    fun renderRegion(strokes: List<Mark>): Bitmap? {
+        val image = source ?: return null
+        val b = boundsOf(strokes) ?: return null
+        // Crop only to the current line; a previous answer sitting below must not leak
+        // into OCR and get mistaken for part of the new equation.
+        val padTop = (b.height() * 0.75f).coerceAtLeast(24f)
+        val padBottom = (b.height() * 0.25f).coerceAtLeast(12f)
+        val top = (b.top - padTop).toInt().coerceIn(0, image.height - 1)
+        val bottom = (b.bottom + padBottom).toInt().coerceIn((top + 1).coerceAtMost(image.height), image.height)
+        val left = (b.left - (b.width() * 0.25f).coerceAtLeast(24f)).toInt().coerceIn(0, image.width - 1)
+        val right = (b.right + (b.width() * 0.25f).coerceAtLeast(24f)).toInt().coerceIn((left + 1).coerceAtMost(image.width), image.width)
+        val fitted = fit()[0].let { if (it > 0f) it else 1f }
+        val out = Bitmap.createBitmap(right - left, bottom - top, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawBitmap(
+            image,
+            android.graphics.Rect(left, top, right, bottom),
+            RectF(0f, 0f, out.width.toFloat(), out.height.toFloat()),
+            null,
+        )
+        canvas.save()
+        canvas.translate(-left.toFloat(), -top.toFloat())
+        drawMarks(canvas, 1f / fitted, marks)
+        canvas.restore()
+        return out
+    }
+
+    /** Solve a typed equation and write it as blue ink at the next free line. */
+    fun writeTypedAnswer(answerText: String, typed: String): Boolean {
+        val image = source ?: return false
+        val pageW = image.width
+        val pageH = image.height
+        val lineHeight = (pageH * 0.032f).coerceIn(38f, 96f)
+        val style = Handwriter.Style(colour = ANSWER_BLUE, width = lineHeight * 0.06f)
+        val total = answerText + if (typed.isNotBlank()) "\n$typed" else ""
+        val (w, h) = Handwriter.measure(total, lineHeight, style)
+        val x = ((pageW - w) / 2f).coerceAtLeast(12f)
+        var y = ((pageH - h) / 2f).coerceAtLeast(12f)
+        // Make sure typed answers never sit on top of existing ink.
+        val occupied = boundsOf(marks)
+        if (occupied != null && occupied.height() > 0f) {
+            y = (occupied.bottom + lineHeight * 0.6f).coerceAtMost((pageH - h - 12f).coerceAtLeast(12f))
+        }
+        val generated = Handwriter.write(total, x, y, lineHeight, style)
+        if (generated.isEmpty()) return false
+        marks.addAll(generated)
+        commit(appendCurrent = false)
+        mathAnswerPresent = true
+        invalidate()
+        return true
+    }
+
+    /**
+     * Recognise a handwritten or typed equation for the manual Math Solver button.
+     * Unlike the automatic pen-up pass this can also work from ink history alone, or
+     * from a screenshot region that is drawn over with blue ink.
+     */
+    fun manualSolve() {
+        if (mathBusy.compareAndSet(false, true)) {
+            val candidates = marks.filter { it.penStyle }
+            val recogniser = onMathRecognise
+            if (recogniser != null && candidates.isNotEmpty()) {
+                recogniser(candidates) { results ->
+                    try {
+                        val last = candidates.lastOrNull()
+                        if (last != null) solveCandidates(last, candidates, results)
+                        else onMathResult?.invoke("", false)
+                    } finally {
+                        mathBusy.set(false)
+                    }
+                }
+            } else {
+                mathBusy.set(false)
+                MathSolverState.pendingMessage = "Write an equation first"
+            }
+        }
     }
     fun redo() {
         if (redo.isEmpty()) return
@@ -133,6 +256,238 @@ class CaptureCanvasView(context: Context) : View(context) {
         current = null
         commit()
     }
+
+    // --- Math Solver ------------------------------------------------------------
+
+    private val mathBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Math Solver writes the answer as blue ink that can be selected and moved. */
+    val answerBlue: Int get() = ANSWER_BLUE
+
+    /** Whether Math Solver recognised text and wrote an answer on this page. */
+    var mathAnswerPresent: Boolean = false
+        private set
+
+    /**
+     * Ask the recogniser to read the equation that was just written. The equation is
+     * the committed stroke plus any earlier strokes on the same horizontal band (a
+     * student writes "2x + 5 = 15" as several separate pen-downs), in writing order.
+     */
+    private fun requestMathSolve() {
+        val trigger = lastRecognisedMark ?: return
+        if (isSolvedAnswer(trigger)) return
+        // Do not re-solve a line that already has a blue answer below it.
+        val tb = bounds(trigger)
+        if (tb != null) {
+            val probe = RectF(tb.left - 8f, tb.top - 8f, tb.right + 8f, tb.bottom + 8f)
+            if (MathSolverState.solvedRects.any { RectF.intersects(it, probe) }) return
+        }
+        if (!mathBusy.compareAndSet(false, true)) return
+        val equation = equationAround(trigger)
+        val recogniser = onMathRecognise
+        if (recogniser == null) {
+            mathBusy.set(false)
+            return
+        }
+        recogniser(equation) { candidates ->
+            try {
+                solveCandidates(trigger, equation, candidates)
+            } finally {
+                mathBusy.set(false)
+            }
+        }
+    }
+
+    /** True when this stroke is one of the generated answer/result marks. */
+    private fun isSolvedAnswer(trigger: Mark): Boolean =
+        trigger.color == ANSWER_BLUE && trigger.resultInk
+
+    /** Recognise any equation on the page by stroke history (used by the Solve button). */
+    private fun looksLikeEquation(trigger: Mark): Boolean {
+        val b = bounds(trigger) ?: return false
+        return b.width() > 2f || b.height() > 2f
+    }
+
+    /** Strokes belonging to the same line as [trigger] (nearest baseline band). */
+    private fun equationAround(trigger: Mark): List<Mark> {
+        val self = bounds(trigger) ?: return listOf(trigger)
+        val lineTop = self.top
+        val lineBottom = self.bottom
+        val lineHeight = (lineBottom - lineTop).coerceAtLeast(8f)
+        val top = lineTop - lineHeight * 1.6f
+        val bottom = lineBottom + lineHeight * 0.9f
+        val candidates = marks.filter { mark ->
+            if (mark === trigger) true
+            else {
+                val mb = bounds(mark) ?: return@filter false
+                mb.bottom >= top && mb.top <= bottom
+            }
+        }
+        // Keep writing order; the trigger stroke is always part of its own equation.
+        return if (candidates.any { it === trigger }) candidates else candidates + trigger
+    }
+
+    private fun solveCandidates(trigger: Mark, equation: List<Mark>, candidates: List<String>) {
+        // Always require a trailing equals sign, like Samsung: it is the explicit "solve
+        // this" gesture and stops every ordinary handwritten sum from being solved.
+        if (!MathSolver.clean(candidates.joinToString(" ")).contains('=')) {
+            onMathResult?.invoke("", false)
+            MathSolverState.pendingMessage = "End the equation with ="
+            return
+        }
+        // Prefer a candidate the solver understands; recognisers return several n-best
+        // spellings and the top one is not always the mathematically valid reading.
+        val text = candidates
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .firstOrNull { MathSolver.solve(it) is MathSolver.Outcome.Solved }
+            ?: candidates.firstOrNull { it.isNotBlank() }?.trim()
+            ?: run {
+                onMathResult?.invoke("", false)
+                return
+            }
+        when (val outcome = MathSolver.solve(text)) {
+            is MathSolver.Outcome.Failed -> {
+                MathSolverState.pendingMessage = outcome.reason
+                onMathResult?.invoke(text, false)
+            }
+            is MathSolver.Outcome.Solved -> {
+                val result = outcome.result
+                val b = bounds(trigger) ?: boundsOf(equation)
+                if (b == null) {
+                    onMathResult?.invoke(text, false)
+                    return
+                }
+                val lineHeight = (b.height() * 1.15f).coerceIn(34f, 120f)
+                val style = mathStyle(trigger, equation, lineHeight)
+                // Span the whole equation line (it may be several strokes) so the answer
+                // starts under the first character, like Samsung's result line.
+                val line = boundsOf(equation) ?: b
+                val startX = line.left
+                var startY = line.bottom + lineHeight * 0.55f
+                // Keep the answer on the page. If there is no room below, put it to the
+                // right of the equation as a continuation ("3 + 4 = 7").
+                val pageW = source?.width ?: this.width
+                val pageH = source?.height ?: this.height
+                if (startY + lineHeight > pageH - 6f) {
+                    startY = line.bottom - lineHeight * 0.15f
+                    val (w, _) = Handwriter.measure(result.answerText, lineHeight, style)
+                    val rightX = line.right + lineHeight * 0.35f
+                    val answerX = if (rightX + w < pageW - 6f) rightX else line.left
+                    val answerText = if (answerX == rightX) result.answerText else result.fullText
+                    addMathAnswer(answerText, answerX, startY, lineHeight, style)
+                } else {
+                    addMathAnswer(result.answerText, startX, startY, lineHeight, style)
+                }
+                mathAnswerPresent = true
+                lastRecognisedMark = null
+                onMathResult?.invoke(result.answer, true)
+            }
+        }
+    }
+
+    /** Called by the activity after a manual solve so the automatic pass does not immediately guess again. */
+    fun consumeRecognisedMark() {
+        lastRecognisedMark = null
+    }
+
+    private fun addMathAnswer(text: String, x: Float, y: Float, lineHeight: Float, style: Handwriter.Style) {
+        val generated = Handwriter.write(text, x, y, lineHeight, style)
+        if (generated.isEmpty()) return
+        MathSolverState.pendingGenerated = generated
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            val answer = MathSolverState.pendingGenerated ?: return@post
+            MathSolverState.pendingGenerated = null
+            marks.addAll(answer)
+            commit(appendCurrent = false)
+            invalidate()
+        }
+        // Record the line as solved so the auto pass does not treat the fresh answer as
+        // another equation to solve when the user writes next to it.
+        if (MathSolverState.solvedRects.size > 24) MathSolverState.solvedRects.removeAt(0)
+        MathSolverState.solvedRects.add(RectF(x - lineHeight, y - lineHeight, x + lineHeight * 12f, y + lineHeight))
+    }
+
+    private fun mathStyle(trigger: Mark, equation: List<Mark>, lineHeight: Float): Handwriter.Style {
+        val stroke = trigger
+        val all = equation.flatMap { it.points }
+        val slope = measureSlope(all)
+        val wobble = measureWobble(all, slope, lineHeight)
+        // Blue, like Samsung's Math Solver result. A slightly lighter blue than the pen
+        // palette keeps it recognisable as generated answer even on a dark page.
+        return Handwriter.Style(
+            colour = ANSWER_BLUE,
+            width = stroke.width.coerceIn(lineHeight * 0.045f, lineHeight * 0.09f),
+            slope = slope,
+            wobble = wobble,
+        )
+    }
+
+    private fun measureSlope(points: List<Sample>): Float {
+        if (points.size < 2) return -0.08f
+        // Least-squares slope of the stroke pixels. Clamp so a stray vertical stroke
+        // (a fraction bar or an exclamation mark) cannot tilt the answer sideways.
+        var sumX = 0.0
+        var sumY = 0.0
+        var sumXX = 0.0
+        var sumXY = 0.0
+        for (p in points) {
+            sumX += p.x
+            sumY += p.y
+            sumXX += p.x * p.x
+            sumXY += p.x * p.y
+        }
+        val n = points.size.toDouble()
+        val denom = n * sumXX - sumX * sumX
+        if (kotlin.math.abs(denom) < 1e-6) return -0.08f
+        val slope = ((n * sumXY - sumX * sumY) / denom).toFloat()
+        // Pixel coordinates have y down; writing that climbs to the right has a
+        // negative slope. The writer renders y positive down too, so keep the sign and
+        // only clamp the magnitude.
+        return slope.coerceIn(-0.28f, 0.12f)
+    }
+
+    private fun measureWobble(points: List<Sample>, slope: Float, lineHeight: Float): Float {
+        if (points.size < 6) return 0.04f
+        // Residual distance of each sample from the best-fit line, normalised by line
+        // height. This is the visible "shake" of the writer's hand.
+        val meanY = points.map { it.y }.average().toFloat()
+        val meanX = points.map { it.x }.average().toFloat()
+        var residual = 0.0
+        for (p in points) {
+            val predicted = meanY + slope * (p.x - meanX)
+            residual += kotlin.math.abs(p.y - predicted).toDouble()
+        }
+        val meanResidual = (residual / points.size).toFloat()
+        return (meanResidual / lineHeight.coerceAtLeast(1f)).coerceIn(0.02f, 0.11f)
+    }
+
+    private fun bounds(mark: Mark): RectF? {
+        if (mark.points.isEmpty()) return null
+        var left = Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (p in mark.points) {
+            left = min(left, p.x)
+            top = min(top, p.y)
+            right = max(right, p.x)
+            bottom = max(bottom, p.y)
+        }
+        return RectF(left, top, right, bottom)
+    }
+
+    private fun boundsOf(list: List<Mark>): RectF? {
+        if (list.isEmpty()) return null
+        var out: RectF? = null
+        for (m in list) {
+            val b = bounds(m) ?: continue
+            if (out == null) out = RectF(b) else out.union(b)
+        }
+        return out
+    }
+
     // --- geometry -------------------------------------------------------------
     private fun fit(): FloatArray {
         val image = source ?: return floatArrayOf(1f, 0f, 0f)
@@ -239,11 +594,17 @@ class CaptureCanvasView(context: Context) : View(context) {
                         eraseAt(x, y)
                     } else {
                         val todo = toImage(x, y)
+                        // Store the width in page pixels so the stroke's displayed and
+                        // exported thickness never depends on the view zoom: the view
+                        // used to be drawn at 1/scale and exported at 1/fit scale, which
+                        // were different whenever the view was taller than the bitmap.
+                        val fitted = fit()[0].let { if (it > 0f) it else 1f }
                         current = Mark(
                             points = listOf(todo),
                             color = brushColor,
-                            width = brushWidthDp * density,
+                            width = brushWidthDp * density / fitted,
                             alpha = if (tool == PenTool.HIGHLIGHTER) 0.36f else 1f,
+                            penStyle = true,
                         )
                     }
                 }
@@ -287,6 +648,10 @@ class CaptureCanvasView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (pickingColor) return true
+                // Android's palm-rejection guidance marks a cancelled stream with
+                // FLAG_CANCELED; both the action and the flag abort the gesture.
+                val cancel = event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                    (event.flags and MotionEvent.FLAG_CANCELED) != 0
                 if (selectionMode) {
                     if (selecting && !selectionReady(selection)) selection = emptyList()
                     selecting = false
@@ -297,16 +662,18 @@ class CaptureCanvasView(context: Context) : View(context) {
                         if (eraserDirty) commit()
                     } else {
                         current?.let { active ->
-                            val points = active.points
-                            val first = points.first()
-                            val last = points.last()
-                            if (hypot(first.x - last.x, first.y - last.y) < 0.01f && points.size == 1) {
-                                marks.add(active.copy(points = points))
-                            } else {
-                                marks.add(active.copy(points = points))
+                            // A cancelled stream means palm rejection or the navigation
+                            // bar took the pen away: drop the partial stroke rather than
+                            // committing a stray line to the page.
+                            if (!cancel) {
+                                val committed = active.copy(
+                                    points = InkUnits.simplify(active.points, 0.6f),
+                                )
+                                marks.add(committed)
+                                commit(appendCurrent = false)
+                                lastRecognisedMark = committed
+                                if (mathSolver) requestMathSolve()
                             }
-                            current = null
-                            commit(appendCurrent = false)
                         }
                     }
                     current = null
@@ -319,14 +686,43 @@ class CaptureCanvasView(context: Context) : View(context) {
     private fun eraseAt(viewX: Float, viewY: Float) {
         val f = fit()
         val p = Sample((viewX - f[1]) / f[0], (viewY - f[2]) / f[0])
-        val radius = brushWidthDp * density / f[0]
-        val before = marks.size
-        marks.removeAll { mark ->
-            mark.points.any { s ->
-                hypot(s.x - p.x, s.y - p.y) <= radius + mark.width / (2f * f[0])
+        // The brush is a diameter in dp; the eraser radius is its half. Dividing by
+        // 2*f[0] (view -> page) used to be missing, so the eraser deleted strokes at
+        // roughly double its drawn radius.
+        val radius = brushWidthDp * density / (2f * f[0])
+        var changed = false
+        val rewritten = ArrayList<Mark>(marks.size)
+        for (mark in marks) {
+            if (mark.eraser || mark.points.isEmpty()) {
+                rewritten.add(mark)
+                continue
+            }
+            // `mark.width` is already in page pixels (brushWidthDp * density / fit),
+            // so it does not need another /f[0] here.
+            val pieces = InkUnits.erasePieces(
+                points = mark.points,
+                cx = p.x,
+                cy = p.y,
+                radius = radius + mark.width / 2f,
+            )
+            // erasePieces returns the untouched stroke itself when nothing changed.
+            if (pieces.size == 1 && pieces[0] === mark.points) {
+                rewritten.add(mark)
+                continue
+            }
+            changed = true
+            // A touched stroke becomes the surviving segments; the page never paints
+            // white over itself, so screenshot/photo backgrounds stay intact.
+            for (piece in pieces) {
+                if (piece.size >= 2) {
+                    rewritten.add(mark.copy(points = InkUnits.simplify(piece, 0.35f / f[0])))
+                }
             }
         }
-        if (marks.size != before) eraserDirty = true
+        if (changed) {
+            marks = rewritten
+            eraserDirty = true
+        }
     }
     private fun commit(appendCurrent: Boolean = true) {
         if (appendCurrent && current != null) {
@@ -389,6 +785,10 @@ class CaptureCanvasView(context: Context) : View(context) {
         canvas.drawPath(path, outlinePaint)
     }
     private fun drawBrushPreview(canvas: Canvas, dx: Float, dy: Float) {
+        // Draw the preview at the same diameter the stroke will actually have. Marks
+        // store width in page pixels (brushWidthDp * density / fit), so the preview
+        // has to multiply by fit when converted to view pixels.
+        val scale = fit()[0].let { if (it > 0f) it else 1f }
         val diameter = brushWidthDp * density
         val tool = brushTool
         inkPaint.color = if (tool == PenTool.ERASER) Color.WHITE else brushColor

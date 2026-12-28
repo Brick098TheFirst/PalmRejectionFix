@@ -1459,6 +1459,7 @@ class HoverOverlay(private val context: Context) {
             "select" -> R.drawable.ic_screenshot
             "write" -> R.drawable.ic_touch
             "note" -> R.drawable.ic_pen
+            "math" -> R.drawable.ic_calculate
             "palm" -> R.drawable.ic_palm
             "menu" -> R.drawable.ic_apps
             "key" -> R.drawable.ic_keyboard
@@ -1474,6 +1475,7 @@ class HoverOverlay(private val context: Context) {
         "select" -> slot.label.ifBlank { "Smart select" }
         "write" -> slot.label.ifBlank { "Screen write" }
         "note" -> slot.label.ifBlank { "Quick note" }
+        "math" -> slot.label.ifBlank { "Math solver" }
         "palm" -> slot.label.ifBlank { "Palm rejection" }
         "menu" -> slot.label.ifBlank { "Pen menu" }
         "key" -> slot.label.ifBlank { "Key" }

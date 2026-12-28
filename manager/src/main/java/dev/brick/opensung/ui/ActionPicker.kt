@@ -52,6 +52,13 @@ fun ActionPicker(
                     selected = current.type == "note",
                     onClick = { onPick(Slot(type = "note", label = "Quick note")) },
                 )
+                NavRow(
+                    title = "Math solver",
+                    detail = "Quick note with Math solver on: end an equation with = and the answer is written in blue ink.",
+                    icon = painterResource(R.drawable.ic_calculate),
+                    selected = current.type == "math",
+                    onClick = { onPick(Slot(type = "math", label = "Math solver")) },
+                )
             }
 
             SectionCard(title = "System actions") {

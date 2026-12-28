@@ -56,9 +56,9 @@ object PenButton {
             // handled by HoverService, which is the only thing that owns the windows
             "menu" -> null
 
-            // Smart Select / Screen Write / Quick Note share one capture workspace,
-            // whether launched from the floating menu or from a pen-button gesture.
-            "select", "write", "note" -> {
+            // Smart Select / Screen Write / Quick Note / Math solver share one capture
+            // workspace, whether launched from the floating menu or a pen-button gesture.
+            "select", "write", "note", "math" -> {
                 CaptureWorkspace.launch(context, action)
                 null
             }

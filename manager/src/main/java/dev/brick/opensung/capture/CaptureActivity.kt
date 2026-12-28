@@ -2,6 +2,8 @@ package dev.brick.opensung.capture
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,14 +24,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -39,6 +45,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -52,13 +59,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.brick.opensung.core.ThemeMode
 import dev.brick.opensung.ui.ChoiceChip
-import dev.brick.opensung.ui.Note
 import dev.brick.opensung.ui.OpensungTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -102,6 +110,11 @@ private val palette = listOf(
     Color(0xFF9B51E0.toInt()),
 )
 
+private const val CELL_LINE_EVERY = 6
+
+/** Colour and width of the blue ink Math Solver writes for the answer. */
+private val mathBlue = Color(0xFF2684FF.toInt())
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit) {
@@ -109,11 +122,21 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
     val title = when (mode) {
         CaptureWorkspace.SELECT -> "Smart select"
         CaptureWorkspace.NOTE -> "Quick note"
+        CaptureWorkspace.MATH -> "Math solver"
         else -> "Screen write"
     }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var decodeFailed by remember { mutableStateOf(false) }
     val frame by produceState<Bitmap?>(initialValue = null, sourcePath) {
-        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(sourcePath) }
+        value = withContext(Dispatchers.IO) {
+            try {
+                BitmapFactory.decodeFile(sourcePath)
+            } catch (t: Throwable) {
+                null
+            }
+        }
+        if (value == null) decodeFailed = true
     }
     var view by remember { mutableStateOf<CaptureCanvasView?>(null) }
     var canUndo by remember { mutableStateOf(false) }
@@ -126,11 +149,41 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
     var picker by remember { mutableStateOf(false) }
     var pickedHex by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-
-    fun refreshFlags(v: CaptureCanvasView) {
+    // Math Solver: off until turned on with the "Math solver" chip, exactly like the
+    // Samsung Notes toggle. The preference lives in the activity's saved state so screen
+    // rotation keeps it, and it is on by default for Quick Note pages.
+    var mathSolver by remember {
+        mutableStateOf(mode == CaptureWorkspace.NOTE || mode == CaptureWorkspace.MATH)
+    }
+    var mathStatus by remember { mutableStateOf<String?>(null) }
+    var mathBusy by remember { mutableStateOf(false) }
+    var showTypeDialog by remember { mutableStateOf(false) }
+    var typedEquation by remember { mutableStateOf("") }
+    val notify = { message: String ->
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+    val refreshFlags: (CaptureCanvasView) -> Unit = { v ->
         canUndo = v.canUndo
         canRedo = v.canRedo
         canOutput = v.canSaveSelection
+    }
+
+    // Clear stale Math Solver messages when the editor opens or the source changes.
+    LaunchedEffect(sourcePath) {
+        MathSolverState.pendingMessage = null
+        MathSolverState.pendingGenerated = null
+        MathSolverState.solvedRects.clear()
+    }
+    // Poll the hand-off queues used by the background recogniser. A short interval is
+    // fine because the recogniser only posts here after a solve or a listener call.
+    LaunchedEffect(Unit) {
+        while (true) {
+            MathSolverState.pendingMessage?.let { message ->
+                MathSolverState.pendingMessage = null
+                mathStatus = message
+            }
+            delay(120)
+        }
     }
 
     fun runOutput(kind: String, done: (Boolean, String) -> Unit) {
@@ -166,7 +219,10 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
     }
 
     DisposableEffect(Unit) {
-        onDispose { view?.release() }
+        onDispose {
+            view?.release()
+            MathSolverState.pendingGenerated = null
+        }
     }
 
     Scaffold(
@@ -182,8 +238,11 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = if (selectionMode) "Draw an area with the S Pen"
-                            else "Use the S Pen to write on the page",
+                            text = when {
+                                selectionMode -> "Draw an area with the S Pen"
+                                mathSolver -> "Math solver on — end an equation with = in blue ink"
+                                else -> "Use the S Pen to write on the page"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -252,6 +311,39 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                 onClear = { view?.clear(); view?.let { refreshFlags(it) } },
                 onAction = { kind, done -> runOutput(kind, done) },
                 onClose = onClose,
+                mathSolver = mathSolver,
+                onMathToggle = { on ->
+                    mathSolver = on
+                    view?.mathSolver = on
+                    if (on) {
+                        val ready = runCatching { MathScanner.isInkModelReady() }.getOrDefault(false)
+                        mathStatus = if (ready) {
+                            "Write an equation like 12 + 7 = and lift the pen"
+                        } else {
+                            "Write an equation like 12 + 7 = — downloading handwriting model for better accuracy…"
+                        }
+                        if (!ready) {
+                            scope.launch {
+                                val downloaded = withContext(Dispatchers.IO) {
+                                    runCatching { MathScanner.ensureInkModel() }.getOrDefault(false)
+                                }
+                                mathStatus = if (downloaded) {
+                                    "Handwriting model ready — end an equation with = and lift the pen"
+                                } else {
+                                    "Offline handwriting model unavailable; OCR + typing still work"
+                                }
+                            }
+                        }
+                    } else {
+                        mathStatus = null
+                    }
+                },
+                onSolveNow = {
+                    val canvas = view ?: return@CaptureControls
+                    if (mathSolver) canvas.manualSolve()
+                },
+                onTypeEquation = { if (mathSolver) showTypeDialog = true },
+                mathStatus = mathStatus,
             )
         },
     ) { padding ->
@@ -267,6 +359,7 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                         created.selectionMode = selectionMode
                         created.brushColor = colour.toArgb()
                         created.brushWidthDp = widthDp
+                        created.mathSolver = mathSolver
                         created.onChanged = {
                             canUndo = created.canUndo
                             canRedo = created.canRedo
@@ -279,6 +372,42 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                             created.setColourPicker(false)
                             picker = false
                         }
+                        // Math Solver recognition: Digital Ink first (real strokes),
+                        // then OCR of the equation region if no ink model is present.
+                        created.onMathRecognise = { strokes, done ->
+                            scope.launch {
+                                mathBusy = true
+                                val results = withContext(Dispatchers.Default) {
+                                    val ink = MathScanner.recogniseInk(strokes)
+                                    val inkUsable = ink.any { MathSolver.clean(it).contains('=') }
+                                    if (inkUsable) ink else {
+                                        val region = created.renderRegion(strokes)
+                                        val ocr = if (region != null) {
+                                            val text = MathScanner.recogniseBitmap(region)
+                                            region.recycle()
+                                            text
+                                        } else emptyList()
+                                        if (ocr.isNotEmpty() || ink.isEmpty()) ocr else ink
+                                    }
+                                }
+                                mathBusy = false
+                                if (results.isEmpty()) {
+                                    MathSolverState.pendingMessage =
+                                        "Could not read the writing — use Type, or write a little larger"
+                                }
+                                done(results)
+                            }
+                        }
+                        created.onMathResult = { answer, ok ->
+                            scope.launch {
+                                mathStatus = if (ok) "Answer written in blue: $answer" else null
+                                if (ok) {
+                                    // Written on the main thread by the canvas after the
+                                    // background recogniser returns.
+                                    refreshFlags(created)
+                                }
+                            }
+                        }
                         view = created
                     }
                 },
@@ -286,19 +415,26 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                     val image = frame
                     if (image != null && canvas.imageWidth == 0) {
                         canvas.setImage(image)
+                        canvas.mathSolver = mathSolver
                         refreshFlags(canvas)
                     }
+                    canvas.mathSolver = mathSolver
                 },
                 modifier = Modifier.fillMaxSize(),
             )
             if (frame == null) {
-                Text(
-                    "Preparing the page…",
+                Column(
                     modifier = Modifier.align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        if (decodeFailed) "Could not open this image" else "Preparing the page…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            if (busy) {
+            if (busy || mathBusy) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -307,6 +443,66 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
             }
         }
     }
+
+    if (showTypeDialog) {
+        TypeEquationDialog(
+            value = typedEquation,
+            onValue = { typedEquation = it },
+            onDismiss = { showTypeDialog = false },
+            onSolve = {
+                showTypeDialog = false
+                val canvas = view ?: return@TypeEquationDialog
+                val typed = typedEquation.trim().let { if (it.endsWith("=")) it else "$it =" }
+                when (val outcome = MathSolver.solve(typed)) {
+                    is MathSolver.Outcome.Solved -> {
+                        val ok = canvas.writeTypedAnswer(outcome.result.answerText, typedEquation)
+                        mathStatus = if (ok) "Answer written in blue: ${outcome.result.answer}" else null
+                        if (!ok) notify("No room on the page for the answer")
+                    }
+                    is MathSolver.Outcome.Failed -> {
+                        mathStatus = outcome.reason
+                        notify(outcome.reason)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TypeEquationDialog(
+    value: String,
+    onValue: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSolve: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Type an equation") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValue,
+                    singleLine = true,
+                    label = { Text("Equation") },
+                    placeholder = { Text("e.g. 12 + 7 = or 2x + 5 = 15") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                )
+                Text(
+                    "The answer is written on the page in blue ink you can move or erase.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSolve, enabled = value.isNotBlank()) { Text("Solve") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -328,6 +524,11 @@ private fun CaptureControls(
     onClear: () -> Unit,
     onAction: (String, (Boolean, String) -> Unit) -> Unit,
     onClose: () -> Unit,
+    mathSolver: Boolean,
+    onMathToggle: (Boolean) -> Unit,
+    onSolveNow: () -> Unit,
+    onTypeEquation: () -> Unit,
+    mathStatus: String?,
 ) {
     val context = LocalContext.current
     val notify = { message: String ->
@@ -378,6 +579,7 @@ private fun CaptureControls(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
                     ChoiceChip(
                         text = "Pen",
@@ -440,7 +642,7 @@ private fun CaptureControls(
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "Size",
+                        "${widthDp.roundToInt()} dp",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -448,12 +650,51 @@ private fun CaptureControls(
                         value = widthDp,
                         onValueChange = onWidth,
                         valueRange = 1.5f..16f,
-                        modifier = Modifier.width(150.dp),
+                        modifier = Modifier.width(120.dp),
                     )
+                }
+                // Math Solver row. Turn it on, write an equation ending in `=`, and the
+                // answer appears below in blue ink that behaves like handwriting.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    ChoiceChip(
+                        text = "Math solver",
+                        selected = mathSolver,
+                        onClick = { onMathToggle(!mathSolver) },
+                    )
+                    if (mathSolver) {
+                        Spacer(
+                            Modifier
+                                .size(14.dp)
+                                .background(mathBlue, CircleShape),
+                        )
+                        Text(
+                            "Blue = answer",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = onSolveNow,
+                            enabled = !busy,
+                        ) { Text("Solve now") }
+                        TextButton(
+                            onClick = onTypeEquation,
+                            enabled = !busy,
+                        ) { Text("Type") }
+                    }
+                }
+                mathStatus?.takeIf { it.isNotBlank() }?.let { status ->
                     Text(
-                        "${widthDp.roundToInt()} dp",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
                     )
                 }
             }

@@ -28,6 +28,12 @@ android {
         // the workflow passes these from module.prop so app and module never drift
         versionCode = (project.findProperty("versionCode") as String? ?: "30000").toInt()
         versionName = project.findProperty("versionName") as String? ?: "3.0.0"
+        // ML Kit's OCR and digital-ink native libraries are ~100 MB across all four
+        // ABIs. The module only targets the S Pen Galaxy tablets (arm64-v8a and
+        // armeabi-v7a), and shipping x86/x86_64 wasted ~45 MB of the module zip.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -63,4 +69,12 @@ dependencies {
     // lifecycleScope + coroutines: explicit, so the build does not depend on what
     // activity-compose happens to pull in
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // Math Solver: on-device ink recognition (models are downloaded once; no network
+    // needed at solve time) and bundled Latin OCR for raster screenshots / Screen Write.
+    // Both are offline inference: the equation never leaves the device.
+    implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    testImplementation("junit:junit:4.13.2")
 }
