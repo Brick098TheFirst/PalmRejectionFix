@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                         onDeXOpen = ::openDeX,
                         onDeXWallpaper = { key -> savePrefs(state.prefs.copy(dexWallpaper = key)) },
                         onDeXResetLayout = {
-                            savePrefs(state.prefs.copy(dexLayoutReady = false, dexDesktop = emptyList(), dexPinned = emptyList()))
+                            savePrefs(state.prefs.copy(dexLayoutReady = false, dexGrid = emptyList(), dexPinned = emptyList()))
                         },
                         onDeXFreeform = { on ->
                             val next = state.prefs.copy(dexFreeform = on)
@@ -325,8 +325,22 @@ class MainActivity : ComponentActivity() {
 
     private fun openDeX() {
         if (state.prefs.dexEnabled) {
-            DeXManager.openHome(this)
-            refresh()
+            if (DeXManager.sessionActive) {
+                DeXManager.openHome(this)
+                refresh()
+            } else {
+                lifecycleScope.launch {
+                    val prefs = state.prefs
+                    val ok = withContext(Dispatchers.IO) { DeXManager.applyEnvironment(this@MainActivity, prefs) }
+                    if (ok) {
+                        DeXService.start(this@MainActivity)
+                        DeXManager.openHome(this@MainActivity)
+                    } else {
+                        toast("Could not re-open Opensung DeX")
+                    }
+                    refresh()
+                }
+            }
         } else {
             enterDeX()
         }

@@ -1,6 +1,6 @@
 id=opensung
 name=Opensung Manager
-version=4.1.1
-versionCode=40101
+version=4.2.0
+versionCode=40200
 author=Brick098TheFirst
 description=Opensung Manager: complete S Pen manager and desktop mode for Galaxy tablets. Samsung-style palm rejection with stuck-finger protection, S Pen driver centre and diagnostics, battery/dock status, Air Command hub, Smart Select, Screen Write, Quick Note, Magnifier, Opensung Notes hand-off, pen-button taps and swipes, 16 button themes, 21 colour themes, 22 entrance animations, Material 3 Expressive UI and app colour tinting. Opensung DeX adds a Material 3 desktop with floating taskbar, invisible desktop grid, search, freeform windows, keyboard/mouse/S Pen support and automatic Android tablet taskbar hiding. Restores palm rejection on custom-ROM Galaxy tablets and supports passive EMR and Bluetooth S Pens.

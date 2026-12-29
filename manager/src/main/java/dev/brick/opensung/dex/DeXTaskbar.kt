@@ -6,7 +6,6 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +25,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,22 +42,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.brick.opensung.R
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.DeXManager
@@ -56,7 +61,6 @@ import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,16 +68,13 @@ import java.util.Locale
 
 private data class TrayState(
     val clock: String = "--:--",
-    val date: String = "",
     val battery: Int = -1,
     val charging: Boolean = false,
     val wifi: Boolean = false,
 )
 
 private fun readTray(context: Context): TrayState {
-    val now = Date()
-    val clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
-    val date = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(now)
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     var battery = -1
     var charging = false
     runCatching {
@@ -93,13 +94,10 @@ private fun readTray(context: Context): TrayState {
         val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
         wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
-    return TrayState(clock, date, battery, charging, wifi)
+    return TrayState(clock, battery, charging, wifi)
 }
 
-/**
- * The Windows/DeX-style taskbar overlay: Start/apps button, Search pill, pinned and recent
- * apps, clock, battery, Wi-Fi, navigation buttons and the Exit DeX power button.
- */
+/** The floating DeX taskbar: Start, Search, pinned/recent apps, tray, navigation and Exit. */
 @Composable
 fun DeXTaskbar(
     prefs: Prefs,
@@ -111,7 +109,6 @@ fun DeXTaskbar(
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var tray by remember { mutableStateOf(TrayState()) }
     var foreground by remember { mutableStateOf("") }
@@ -140,10 +137,9 @@ fun DeXTaskbar(
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
     val items = remember(apps, prefs.dexPinned, recent) {
         val out = ArrayList<AppEntry>()
-        for (pkg in prefs.dexPinned) byPkg[pkg]?.let { if (it.pkg !in out.map { e -> e.pkg }) out.add(it) }
-        for (pkg in recent) {
-            byPkg[pkg]?.let { if (it.pkg !in out.map { e -> e.pkg }) out.add(it) }
-        }
+        val seen = HashSet<String>()
+        for (pkg in prefs.dexPinned) byPkg[pkg]?.let { if (seen.add(it.pkg)) out.add(it) }
+        for (pkg in recent) byPkg[pkg]?.let { if (seen.add(it.pkg)) out.add(it) }
         out.take(12)
     }
 
@@ -154,14 +150,13 @@ fun DeXTaskbar(
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.93f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            tonalElevation = 4.dp,
-            shadowElevation = 10.dp,
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+            tonalElevation = 2.dp,
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(62.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -169,17 +164,16 @@ fun DeXTaskbar(
                     .fillMaxSize()
                     .padding(horizontal = 8.dp),
             ) {
-                // Start / app drawer button
                 Surface(
                     onClick = onOpenDrawer,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(42.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            painterResource(R.drawable.ic_apps),
-                            contentDescription = "Open app drawer",
+                            Icons.Rounded.Apps,
+                            contentDescription = "All apps",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp),
                         )
@@ -187,41 +181,11 @@ fun DeXTaskbar(
                 }
                 Spacer(Modifier.width(8.dp))
 
-                // Search pill
-                Surface(
-                    onClick = onOpenDrawer,
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .widthIn(min = 112.dp, max = 240.dp)
-                        .height(40.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_search),
-                            contentDescription = "Search apps",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            "Search apps",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
                 Spacer(Modifier.width(8.dp))
 
-                // Pinned + recent apps
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -232,15 +196,11 @@ fun DeXTaskbar(
                         Box(
                             contentAlignment = Alignment.BottomCenter,
                             modifier = Modifier
-                                .size(width = 44.dp, height = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(width = 42.dp, height = 46.dp)
+                                .clip(RoundedCornerShape(13.dp))
                                 .clickable { onLaunch(app) },
                         ) {
-                            DeXAppIcon(
-                                entry = app,
-                                size = 34.dp,
-                                modifier = Modifier.align(Alignment.Center),
-                            )
+                            DeXAppIcon(entry = app, size = 32.dp, modifier = Modifier.align(Alignment.Center))
                             if (active) {
                                 Box(
                                     Modifier
@@ -255,44 +215,34 @@ fun DeXTaskbar(
                 }
                 Spacer(Modifier.width(4.dp))
 
-                // System tray
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            tray.clock,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            tray.date,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        tray.clock,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
                     if (tray.wifi) {
+                        Spacer(Modifier.width(8.dp))
                         Icon(
-                            painterResource(R.drawable.ic_wifi),
-                            contentDescription = "Wi-Fi connected",
+                            Icons.Rounded.Wifi,
+                            contentDescription = "Wi-Fi",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(17.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
                     }
                     if (tray.battery >= 0) {
+                        Spacer(Modifier.width(6.dp))
                         Icon(
-                            painterResource(R.drawable.ic_battery),
+                            if (tray.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
                             contentDescription = "Battery ${tray.battery}%",
                             tint = if (tray.charging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(2.dp))
                         Text(
                             "${tray.battery}%",
                             style = MaterialTheme.typography.labelMedium,
@@ -303,29 +253,55 @@ fun DeXTaskbar(
                 }
                 Spacer(Modifier.width(4.dp))
 
-                // Navigation controls
-                TrayButton(R.drawable.ic_back, "Back", onBack)
-                TrayButton(R.drawable.ic_home, "Home", onHome)
-                TrayButton(R.drawable.ic_recents, "Recent apps", onRecents)
-                TrayButton(R.drawable.ic_power, "Exit Opensung DeX", onExit, tint = MaterialTheme.colorScheme.error)
+                TrayIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                TrayIcon(Icons.Rounded.Home, "Home", onHome)
+                TrayIcon(Icons.Rounded.ViewAgenda, "Recent apps", onRecents)
+                Spacer(Modifier.width(4.dp))
+
+                Surface(
+                    onClick = onExit,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.PowerSettingsNew,
+                            contentDescription = "Exit DeX",
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "Exit",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TrayButton(icon: Int, description: String, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+private fun TrayIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = Color.Transparent,
-        modifier = Modifier.size(38.dp),
+        modifier = Modifier.size(36.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                painterResource(icon),
+                icon,
                 contentDescription = description,
-                tint = tint,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(19.dp),
             )
         }

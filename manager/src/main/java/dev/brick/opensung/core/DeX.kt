@@ -108,6 +108,10 @@ object DeXManager {
     @Volatile
     var shortcutsActive: Boolean = false
 
+    /** True only while DeX was entered in this process; stops stale boot launches. */
+    @Volatile
+    var sessionActive: Boolean = false
+
     private val recent = ArrayDeque<String>()
 
     /** Remember an app opened from DeX so the taskbar can list recent windows. */
@@ -122,33 +126,6 @@ object DeXManager {
     fun recentSnapshot(): List<String> = recent.toList()
 
     fun wallpaper(prefs: Prefs): DeXWallpaper = DeXWallpaper.from(prefs.dexWallpaper)
-
-    /** Suggested desktop apps for the first DeX launch: system favourites, then installed apps. */
-    fun defaultDesktop(apps: List<AppEntry>): List<String> {
-        val installed = apps.map { it.pkg }.toSet()
-        val wanted = listOf(
-            "com.android.settings",
-            "com.android.chrome",
-            "com.android.browser",
-            "org.chromium.chrome",
-            "com.android.documentsui",
-            "com.google.android.documentsui",
-            "com.android.deskclock",
-            "com.android.gallery3d",
-            "com.android.camera2",
-            "com.android.calculator2",
-            "com.google.android.calculator",
-            "com.android.calendar",
-            "com.android.contacts",
-        )
-        val out = ArrayList<String>()
-        for (pkg in wanted) if (pkg in installed && pkg !in out) out.add(pkg)
-        for (app in apps) {
-            if (out.size >= 12) break
-            if (app.pkg !in out) out.add(app.pkg)
-        }
-        return out.take(12)
-    }
 
     /** Suggested taskbar pins for the first DeX launch. */
     fun defaultPinned(apps: List<AppEntry>): List<String> {
@@ -203,7 +180,7 @@ object DeXManager {
             settings put global enable_freeform_support 1 2>/dev/null || true
             settings put global force_resizable_activities 1 2>/dev/null || true
             settings put secure force_resizable_activities 1 2>/dev/null || true
-            settings put global policy_control immersive.full=* 2>/dev/null || true
+            settings put global policy_control 'immersive.full=*' 2>/dev/null || true
             cmd package set-home-activity $HOME_COMPONENT >/dev/null 2>&1 || cmd package set-home-activity --user 0 $HOME_COMPONENT >/dev/null 2>&1 || true
             echo DEX_OK
         """.trimIndent()
@@ -249,6 +226,7 @@ object DeXManager {
         val res = Root.su(enterScript(prefs))
         if (!res.out.contains("DEX_OK")) return false
         shortcutsActive = true
+        sessionActive = true
         Store.save(context, prefs.copy(dexEnabled = true))
         return true
     }
@@ -256,9 +234,26 @@ object DeXManager {
     /** Restore the saved taskbar, freeform, immersive and home settings. Off the main thread. */
     fun exit(context: Context): Boolean {
         shortcutsActive = false
+        sessionActive = false
         val res = Root.su(exitScript())
         Store.save(context, Store.load(context).copy(dexEnabled = false))
         return res.out.contains("DEX_OFF")
+    }
+
+    /**
+     * On boot, always return to normal Android: never auto-enter DeX. Any leftover
+     * dex_env restore file is replayed and the previous launcher is restored.
+     */
+    fun recoverStaleOnBoot(context: Context) {
+        shortcutsActive = false
+        sessionActive = false
+        val hasEnv = Root.su("test -f $ENV_FILE && echo yes").out.contains("yes")
+        if (hasEnv) Root.su(exitScript())
+        DeXService.stop(context)
+        val prefs = Store.load(context)
+        if (prefs.dexEnabled || hasEnv) {
+            Store.save(context, prefs.copy(dexEnabled = false))
+        }
     }
 
     /**
@@ -268,6 +263,7 @@ object DeXManager {
     fun applyEnvironment(context: Context, prefs: Prefs): Boolean {
         if (!prefs.dexEnabled) return false
         shortcutsActive = true
+        sessionActive = true
         return Root.su(enterScript(prefs)).out.contains("DEX_OK")
     }
 
@@ -317,13 +313,13 @@ object DeXManager {
         val prefs = Store.load(context)
         val useFreeform = freeform && prefs.dexFreeform && !fullscreen
         if (useFreeform) {
-            val out = Root.su("am start --user current -f 0x10000000 --windowingMode 5 -n '$comp' 2>&1").out
+            val out = Root.su("am start -f 0x10000000 --windowingMode 5 -n '$comp' 2>&1").out
             if (!amFailed(out)) {
                 recordLaunch(pkg)
                 return DeXLaunchResult(true, "")
             }
             // Freeform may be disabled on this ROM / build: fall back to a normal launch.
-            val fallback = Root.su("am start --user current -f 0x10000000 -n '$comp' 2>&1").out
+            val fallback = Root.su("am start -f 0x10000000 -n '$comp' 2>&1").out
             if (!amFailed(fallback)) {
                 recordLaunch(pkg)
                 return DeXLaunchResult(true, "Opened fullscreen — freeform unavailable")
@@ -334,7 +330,7 @@ object DeXManager {
             }
             return DeXLaunchResult(false, "Could not open $pkg")
         }
-        val out = Root.su("am start --user current -f 0x10000000 -n '$comp' 2>&1").out
+        val out = Root.su("am start -f 0x10000000 -n '$comp' 2>&1").out
         if (!amFailed(out)) {
             recordLaunch(pkg)
             return DeXLaunchResult(true, "")
@@ -351,7 +347,8 @@ object DeXManager {
         if (text.isEmpty()) return false
         return text.contains("Error", ignoreCase = true) ||
             text.contains("Exception", ignoreCase = true) ||
-            text.contains("unable to resolve", ignoreCase = true) ||
+            text.contains("Permission Denial", ignoreCase = true) ||
+            text.contains("unable to", ignoreCase = true) ||
             text.contains("does not exist", ignoreCase = true) ||
             text.contains("not started", ignoreCase = true)
     }
@@ -382,9 +379,11 @@ object DeXManager {
 
     /** Exit DeX from anywhere: restore settings, stop the overlay and return to the old home. */
     fun exitAndRestore(context: Context) {
-        val ok = exit(context)
+        exit(context)
         DeXService.stop(context)
         runCatching { context.sendBroadcast(Intent(DeXService.ACTION_DEX_EXIT).setPackage(context.packageName)) }
-        if (ok) Root.su("input keyevent KEYCODE_HOME")
+        // Bring the restored launcher (or normal Android home) to the front even if the
+        // default-home change was slow to take effect.
+        Root.su("am start -a android.intent.action.MAIN -c android.intent.category.HOME -f 0x10000000 >/dev/null 2>&1 || true; input keyevent KEYCODE_HOME 2>/dev/null || true")
     }
 }

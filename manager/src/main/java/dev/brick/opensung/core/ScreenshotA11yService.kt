@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.brick.opensung.dex.DeXHomeActivity
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * The Android screenshot, not a copy of it.
@@ -88,6 +89,10 @@ class ScreenshotA11yService : AccessibilityService() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
                 }
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_Q -> {
+                thread(name = "dex-exit-shortcut") { DeXManager.exitAndRestore(this) }
                 return true
             }
         }
