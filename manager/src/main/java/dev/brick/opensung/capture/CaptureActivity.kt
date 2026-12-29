@@ -162,7 +162,15 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                         "copy" -> CaptureWorkspace.copy(canvas.context, image)
                         "share" -> CaptureWorkspace.share(canvas.context, image)
                         "pin" -> CaptureWorkspace.pin(canvas.context, image)
-                        "notes" -> CaptureWorkspace.saveToNotes(canvas.context, image)
+                        "notes" -> CaptureWorkspace.saveToNotes(
+                            canvas.context,
+                            image,
+                            when (mode) {
+                                CaptureWorkspace.WRITE -> "Screen write"
+                                CaptureWorkspace.NOTE -> "Quick note"
+                                else -> "Opensung note"
+                            },
+                        )
                         else -> false
                     }
                     output to when (kind) {
@@ -170,7 +178,7 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                         "copy" -> if (output) "Copied to clipboard" else "Could not copy"
                         "share" -> if (output) "Opening share sheet" else "Could not share"
                         "pin" -> if (output) "Pinned to the screen" else "Could not pin"
-                        "notes" -> if (output) "Opening in Opensung Notes" else "Opensung Notes is not installed"
+                        "notes" -> if (output) "Saved to Opensung Notes" else "Update Opensung Notes to save this note"
                         else -> "Done"
                     }
                 } finally {

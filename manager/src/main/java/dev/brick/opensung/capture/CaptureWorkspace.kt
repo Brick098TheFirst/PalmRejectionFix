@@ -165,10 +165,12 @@ object CaptureWorkspace {
         false
     }
 
-    /** Open the rendered image as a fresh note in Opensung Notes. */
-    fun saveToNotes(context: Context, bitmap: Bitmap): Boolean = try {
+    /** Save the rendered image as a real new note in Opensung Notes. */
+    fun saveToNotes(context: Context, bitmap: Bitmap, baseTitle: String? = null): Boolean = try {
         val image = uri(context, writePng(context, bitmap, "note"))
-        OpensungNotes.openNewNote(context, image, "image/png")
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
+        val title = "${baseTitle?.takeIf { it.isNotBlank() } ?: "Opensung note"} $stamp"
+        OpensungNotes.openNewNote(context, image, "image/png", title)
     } catch (t: Throwable) {
         false
     }
@@ -190,6 +192,7 @@ object CaptureWorkspace {
             .setType("image/png")
             .putExtra(Intent.EXTRA_STREAM, image)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = ClipData.newUri(context.contentResolver, "Pen capture", image) }
         context.startActivity(
             Intent.createChooser(send, "Share pen capture").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
