@@ -19,8 +19,13 @@
     <queries>
         <package android:name="com.neddy.nnotes" />
         <package android:name="com.neddy.nnotes.debug" />
+        <package android:name="com.opensung.sketch" />
+        <package android:name="com.opensung.sketch.debug" />
         <intent>
             <action android:name="com.neddy.nnotes.action.NEW_NOTE" />
+        </intent>
+        <intent>
+            <action android:name="com.opensung.sketch.action.NEW_SKETCH" />
         </intent>
         <intent>
             <action android:name="android.intent.action.SEND" />
@@ -58,6 +63,25 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Air Command: the large S Pen command hub, started from gestures and menus. -->
+        <activity
+            android:name=".feature.AirCommandActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Air Command"
+            android:launchMode="singleTop" />
+
+        <!-- S Pen magnifier: translucent while it takes the frame behind it. -->
+        <activity
+            android:name=".feature.MagnifierActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Magnifier"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Opensung.Translucent" />
 
         <activity
             android:name=".MainActivity"

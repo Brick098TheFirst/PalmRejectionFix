@@ -1,6 +1,7 @@
 package dev.brick.opensung.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,8 +36,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.brick.opensung.R
+import dev.brick.opensung.core.ButtonTheme
+import dev.brick.opensung.core.MenuLook
 
 /**
  * A full-screen Material surface for every sub-screen.
@@ -698,4 +704,188 @@ fun StatusBanner(
 @Composable
 fun Gap(height: Int = 12) {
     Spacer(Modifier.height(height.dp))
+}
+
+
+/** A two-colour preview of a menu colour theme: plate, glyph and accent. */
+@Composable
+fun ColorThemeSwatch(look: MenuLook, modifier: Modifier = Modifier, size: Int = 42) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(look.plate),
+        border = BorderStroke(1.dp, Color(look.glyph).copy(alpha = 0.22f)),
+        modifier = modifier.size(size.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size((size * 0.34f).dp)
+                    .clip(CircleShape)
+                    .background(Color(look.glyph))
+            )
+            Box(
+                Modifier
+                    .size((size * 0.16f).dp)
+                    .clip(CircleShape)
+                    .background(Color(look.accent))
+                    .align(Alignment.BottomEnd)
+            )
+        }
+    }
+}
+
+/** A miniature of the floating pen button for a [ButtonTheme]. */
+@Composable
+fun ButtonThemeSwatch(
+    theme: ButtonTheme,
+    modifier: Modifier = Modifier,
+    size: Int = 46,
+    halo: Boolean = false,
+) {
+    val base = Color(theme.base.toInt())
+    val edge = Color(theme.edge.toInt())
+    val glyph = Color(theme.glyph.toInt())
+    val accent = Color(theme.accent.toInt())
+    Box(contentAlignment = Alignment.Center, modifier = modifier.size(size.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = this.size.minDimension / 2f - 2.dp.toPx()
+            val c = this.center
+            if (halo && theme.halo) {
+                drawCircle(accent.copy(alpha = 0.26f), radius = r + 1.5.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+            drawCircle(
+                brush = Brush.linearGradient(
+                    listOf(edge, base, Color(theme.base.toInt()).copy(alpha = 1f)),
+                    start = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r),
+                    end = androidx.compose.ui.geometry.Offset(c.x + r, c.y + r),
+                ),
+                radius = r,
+                center = c,
+            )
+            drawCircle(
+                color = accent.copy(alpha = 0.75f),
+                radius = r - 0.8.dp.toPx(),
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_pen),
+            contentDescription = null,
+            tint = glyph,
+            modifier = Modifier.size((size * 0.52f).dp),
+        )
+    }
+}
+
+/** A selectable tile with a leading preview, used by the appearance pickers. */
+@Composable
+fun ThemeTile(
+    title: String,
+    detail: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+        modifier = modifier.heightIn(min = 68.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selected) {
+                        Text(
+                            text = "✓",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (!detail.isNullOrBlank()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A large launchable feature tile for the Home and Features pages. */
+@Composable
+fun FeatureTile(
+    title: String,
+    detail: String,
+    icon: Painter,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    content: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = container,
+        modifier = modifier.height(132.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconBadge(
+                icon = icon,
+                size = 42,
+                container = content.copy(alpha = 0.10f),
+                tint = content,
+            )
+            Column(Modifier.padding(top = 10.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = content,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = content.copy(alpha = 0.74f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

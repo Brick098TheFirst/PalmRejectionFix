@@ -42,7 +42,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define OPENSUNG_VERSION "3.0.0"
+#define OPENSUNG_VERSION "4.0.0"
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define LOG_QUIET 0
@@ -67,6 +67,7 @@ static int hover_idle_ms(void);
 static int ev_is_finger_contact(const struct pevent *ev);
 static void note_combined(struct idev *dev, const char *why);
 static int pen_abs_range(int fd, uint16_t code, int *low, int *high);
+static int pen_abs_limits(int fd, uint16_t code, int *low, int *high);
 
 /* Digitisers that report proximity with BTN_TOOL_PEN track the pen exactly, so
  * only a short activity fallback is needed. Digitisers that never send tool
@@ -811,6 +812,86 @@ static enum penclass detect_pen_class(const char *root, const struct config *cfg
     return PENCLASS_EMR;
 }
 
+/* Battery / charging / dock state for a Bluetooth pen's power supply node. */
+
+struct pen_power {
+    int battery;  /* 0..100, -1 when unknown */
+    int charging; /* 1 while the node reports Charging */
+    int docked;   /* 1 while Charging or Full: magnetically attached */
+    char name[64];
+};
+
+static int read_int_file(const char *path, int *out)
+{
+    char buf[64];
+    char *end;
+    long v;
+
+    if (read_file_text(path, buf, sizeof buf) < 0)
+        return -1;
+    str_trim(buf);
+    if (!buf[0])
+        return -1;
+    errno = 0;
+    v = strtol(buf, &end, 10);
+    if (end == buf || errno != 0 || v < -1000000 || v > 100000000)
+        return -1;
+    *out = (int)v;
+    return 0;
+}
+
+static void pen_power_read(const char *dock_path, struct pen_power *out)
+{
+    char path[320];
+    char status[64];
+    const char *base;
+    int v;
+    int i;
+
+    memset(out, 0, sizeof *out);
+    out->battery = -1;
+    if (!dock_path || !dock_path[0])
+        return;
+    base = strrchr(dock_path, '/');
+    snprintf(out->name, sizeof out->name, "%s", base ? base + 1 : dock_path);
+
+    snprintf(path, sizeof path, "%s/capacity", dock_path);
+    if (read_int_file(path, &v) == 0 && v >= 0 && v <= 100) {
+        out->battery = v;
+    } else {
+        static const char *const nows[] = { "charge_now", "energy_now" };
+        static const char *const fulls[] = { "charge_full", "energy_full" };
+        int now = -1;
+        int full = -1;
+
+        for (i = 0; i < 2 && (now < 0 || full < 0); i++) {
+            snprintf(path, sizeof path, "%s/%s", dock_path, nows[i]);
+            if (read_int_file(path, &v) == 0)
+                now = v;
+            snprintf(path, sizeof path, "%s/%s", dock_path, fulls[i]);
+            if (read_int_file(path, &v) == 0)
+                full = v;
+        }
+        if (now >= 0 && full > 0) {
+            long pct = (long)now * 100 / full;
+
+            out->battery = (int)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+        }
+    }
+
+    status[0] = '\0';
+    snprintf(path, sizeof path, "%s/status", dock_path);
+    if (read_file_text(path, status, sizeof status) == 0) {
+        str_trim(status);
+        if (!strcasecmp(status, "charging")) {
+            out->charging = 1;
+            out->docked = 1;
+        } else if (!strcasecmp(status, "full")) {
+            out->docked = 1;
+        }
+    }
+}
+
 /* 1 when the (battery) pen reports itself charging, i.e. is magnetically docked */
 static int pen_docked(const char *dock_path)
 {
@@ -928,6 +1009,8 @@ struct penstate {
     int touching; /* BTN_TOUCH */
     long pressure;
     long distance;
+    long tilt_x;
+    long tilt_y;
     int64_t last_event;
     int64_t transition;
     int near;
@@ -978,10 +1061,16 @@ static void penstate_feed(struct penstate *s, const struct pevent *ev, int64_t n
             s->distance = ev->value;
             s->last_event = now;
             break;
+        case ABS_TILT_X:
+            s->tilt_x = ev->value;
+            s->last_event = now;
+            break;
+        case ABS_TILT_Y:
+            s->tilt_y = ev->value;
+            s->last_event = now;
+            break;
         case ABS_X:
         case ABS_Y:
-        case ABS_TILT_X:
-        case ABS_TILT_Y:
             s->last_event = now;
             break;
         default:
@@ -2790,6 +2879,52 @@ static void write_status(void)
     fprintf(fp, "pen_path=%s\n", g.npens > 0 ? g.pens[0].path : "-");
     fprintf(fp, "pen_reports_tool_keys=%d\n", g.npens > 0 ? (int)g.pens[0].caps.tool_key : 0);
     fprintf(fp, "pen_button=%s\n", button_label(label, sizeof label));
+    {
+        struct pen_power pp;
+        struct idev *pen = g.npens > 0 ? &g.pens[0] : NULL;
+        int pfd = pen && pen->fd >= 0 ? pen->fd : -1;
+        int lo = 0, hi = 0;
+        int has_pressure = 0, has_distance = 0;
+        int pmax = 0, dmax = 0;
+        int xmax = 0, ymax = 0;
+
+        pen_power_read(g.dock_path, &pp);
+        if (pfd >= 0) {
+            if (pen_abs_limits(pfd, ABS_PRESSURE, &lo, &hi) == 0 && (hi > lo || hi > 0)) {
+                has_pressure = 1;
+                pmax = hi;
+            }
+            if (pen_abs_limits(pfd, ABS_DISTANCE, &lo, &hi) == 0 && (hi > lo || hi > 0)) {
+                has_distance = 1;
+                dmax = hi;
+            }
+            if (pen_abs_limits(pfd, ABS_X, &lo, &hi) == 0)
+                xmax = hi;
+            if (pen_abs_limits(pfd, ABS_Y, &lo, &hi) == 0)
+                ymax = hi;
+        }
+        if (pen) {
+            if (BIT_TEST(pen->absb, ABS_PRESSURE))
+                has_pressure = 1;
+            if (BIT_TEST(pen->absb, ABS_DISTANCE))
+                has_distance = 1;
+        }
+        fprintf(fp, "pen_has_pressure=%d\n", has_pressure);
+        fprintf(fp, "pen_has_distance=%d\n", has_distance);
+        fprintf(fp, "pen_pressure_max=%d\n", pmax);
+        fprintf(fp, "pen_distance_max=%d\n", dmax);
+        fprintf(fp, "pen_abs_x_max=%d\n", xmax);
+        fprintf(fp, "pen_abs_y_max=%d\n", ymax);
+        fprintf(fp, "pen_has_tilt=%d\n", pen ? (int)pen->caps.tilt : 0);
+        fprintf(fp, "pen_pressure=%ld\n", g.npens > 0 && g.pen_ready ? g.ps[0].pressure : 0L);
+        fprintf(fp, "pen_distance=%ld\n", g.npens > 0 && g.pen_ready ? g.ps[0].distance : 0L);
+        fprintf(fp, "pen_tilt_x=%ld\n", g.npens > 0 && g.pen_ready ? g.ps[0].tilt_x : 0L);
+        fprintf(fp, "pen_tilt_y=%ld\n", g.npens > 0 && g.pen_ready ? g.ps[0].tilt_y : 0L);
+        fprintf(fp, "pen_battery=%d\n", pp.battery);
+        fprintf(fp, "pen_charging=%d\n", pp.charging);
+        fprintf(fp, "pen_docked=%d\n", pp.docked);
+        fprintf(fp, "pen_power_name=%s\n", pp.name[0] ? pp.name : "-");
+    }
     fprintf(fp, "hover_idle_ms=%d\n", hover_idle_ms());
     fprintf(fp, "screen_off=%d\n", g.screen_off);
     fprintf(fp, "grab_selftest=%s\n",
@@ -3171,6 +3306,19 @@ static int write_pidfile(const char *path)
  * `opensungd -B` reports which evdev code the pen's side button sends, so the
  * app can calibrate the button instead of guessing at BTN_STYLUS.
  * ------------------------------------------------------------------ */
+
+static int pen_abs_limits(int fd, uint16_t code, int *low, int *high)
+{
+    struct input_absinfo ai;
+
+    if (fd < 0 || ioctl(fd, EVIOCGABS(code), &ai) != 0)
+        return -1;
+    if (low)
+        *low = ai.minimum;
+    if (high)
+        *high = ai.maximum;
+    return 0;
+}
 
 static int pen_abs_range(int fd, uint16_t code, int *low, int *high)
 {

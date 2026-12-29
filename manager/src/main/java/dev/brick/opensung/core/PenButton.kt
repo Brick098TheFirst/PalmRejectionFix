@@ -63,6 +63,28 @@ object PenButton {
                 null
             }
 
+            "magnifier" -> {
+                context.startActivity(
+                    android.content.Intent(context, dev.brick.opensung.feature.MagnifierActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                null
+            }
+
+            "aircommand" -> {
+                context.startActivity(
+                    android.content.Intent(context, dev.brick.opensung.feature.AirCommandActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                null
+            }
+
+            "sketch" -> if (OpensungSketch.launchNew(context)) {
+                null
+            } else {
+                "Opensung Sketch is not installed"
+            }
+
             else -> null
         }
     }
@@ -81,6 +103,19 @@ object PenButton {
         Triple("volumeup", "Volume up", "input keyevent KEYCODE_VOLUME_UP"),
         Triple("volumedown", "Volume down", "input keyevent KEYCODE_VOLUME_DOWN"),
         Triple("powermenu", "Power menu", "input keyevent KEYCODE_POWER"),
+        Triple("copy", "Copy", "input keyevent KEYCODE_COPY"),
+        Triple("cut", "Cut", "input keyevent KEYCODE_CUT"),
+        Triple("paste", "Paste", "input keyevent KEYCODE_PASTE"),
+        Triple("selectall", "Select all", "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A"),
+        Triple("undo", "Undo", "input keyevent KEYCODE_UNDO"),
+        Triple("redo", "Redo", "input keyevent KEYCODE_REDO"),
+        Triple("enter", "Enter", "input keyevent KEYCODE_ENTER"),
+        Triple("backspace", "Backspace", "input keyevent KEYCODE_DEL"),
+        Triple("delete", "Delete forward", "input keyevent KEYCODE_FORWARD_DEL"),
+        Triple("tab", "Tab", "input keyevent KEYCODE_TAB"),
+        Triple("escape", "Escape", "input keyevent KEYCODE_ESCAPE"),
+        Triple("search", "Search", "input keyevent KEYCODE_SEARCH"),
+        Triple("assistant", "Assistant", "input keyevent KEYCODE_ASSIST"),
     )
 
     private fun keyCommand(name: String): String? =

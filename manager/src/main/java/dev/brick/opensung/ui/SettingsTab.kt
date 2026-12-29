@@ -23,6 +23,7 @@ fun SettingsTab(
     onShowTouches: (Boolean) -> Unit,
     onConfig: (String, String) -> Unit,
     onQuickNoteInNotes: (Boolean) -> Unit,
+    onAppColorTheme: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -40,6 +41,14 @@ fun SettingsTab(
                 onSelect = { onTheme(themeModes[it]) },
             )
             Note("Follows the tablet or stays in one palette. Android 12+ uses Material You dynamic colour.")
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(
+                title = "Use colour theme in app",
+                checked = state.prefs.appColorTheme,
+                onChange = onAppColorTheme,
+                icon = painterResource(R.drawable.ic_brush),
+                detail = "Tint the whole manager from the menu colour theme (${state.prefs.menuLook.title}). Off uses your wallpaper colours.",
+            )
             Spacer(Modifier.height(4.dp))
             ToggleRow(
                 title = "Show touches",
@@ -113,6 +122,8 @@ fun SettingsTab(
             InfoRow("Palm rejection", state.palmSummary())
             InfoRow("Pen", "${state.status["pen_device"] ?: "-"} · ${state.status["pen_driver"] ?: "-"}")
             InfoRow("Pen type", "${state.penClass()} · set to ${state.config["pen_type"] ?: "auto"}")
+            InfoRow("Pen driver", "${state.penDriver()} · ${state.penPath()}")
+            InfoRow("Battery", state.batterySummary())
             InfoRow("Pen button", state.penButton())
             InfoRow(
                 "Root",
@@ -149,9 +160,10 @@ fun SettingsTab(
         // --- about -----------------------------------------------------------
         SectionCard(title = "Credits & source") {
             Text(
-                text = "Opensung restores Samsung-style palm rejection on custom ROMs and adds " +
-                    "S Pen tools: Smart Select, Screen Write, Quick Note, pinned selections and " +
-                    "button swipes.",
+                text = "Opensung S Pen Manager restores Samsung-style palm rejection on custom " +
+                    "ROMs and adds a complete S Pen toolkit: Smart Select, Screen Write, Quick " +
+                    "Note, Air Command, Magnifier, pinned selections, button gestures, driver " +
+                    "diagnostics and 16 button themes, 21 colour themes and 22 entrance animations.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )

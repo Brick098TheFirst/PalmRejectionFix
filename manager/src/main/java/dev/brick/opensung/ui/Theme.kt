@@ -3,7 +3,11 @@ package dev.brick.opensung.ui
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -12,21 +16,24 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.brick.opensung.core.MenuLook
 import dev.brick.opensung.core.ThemeMode
 
 /**
- * Opensung's Material 3 theme.
+ * Opensung's Material 3 Expressive theme.
  *
- * On Android 12+ the palette comes from the user's wallpaper, so the manager feels native
- * to their tablet. Older devices get a complete teal/blue Material palette rather than the
- * stock purple fallback. The type scale and corner radii are slightly more expressive than
- * the defaults: a clear hierarchy for status and controls, generous containers for touch
- * and S Pen use, and compact supporting copy.
+ * Android 12+ uses Material You dynamic colour unless the user asked the manager to
+ * follow the selected menu colour theme. The expressive motion scheme gives every
+ * control springier spatial motion, and the shape scale is deliberately round and
+ * generous for pen targets. Falls back to a full teal/blue Material palette on older
+ * devices.
  */
 private val OpensungLight = lightColorScheme(
     primary = Color(0xFF006A6A),
@@ -110,30 +117,143 @@ private fun TextStyle.strong(weight: FontWeight = FontWeight.SemiBold, tracking:
     copy(fontWeight = weight, letterSpacing = tracking.sp)
 
 val OpensungTypography = Typography(
-    displaySmall = DefaultTypography.displaySmall.strong(tracking = -0.4f),
-    headlineMedium = DefaultTypography.headlineMedium.strong(tracking = -0.3f),
-    headlineSmall = DefaultTypography.headlineSmall.strong(tracking = -0.2f),
-    titleLarge = DefaultTypography.titleLarge.strong(),
-    titleMedium = DefaultTypography.titleMedium.strong(FontWeight.Medium),
+    displaySmall = DefaultTypography.displaySmall.strong(FontWeight.Bold, tracking = -0.6f),
+    headlineLarge = DefaultTypography.headlineLarge.strong(FontWeight.Bold, tracking = -0.5f),
+    headlineMedium = DefaultTypography.headlineMedium.strong(FontWeight.Bold, tracking = -0.4f),
+    headlineSmall = DefaultTypography.headlineSmall.strong(FontWeight.SemiBold, tracking = -0.2f),
+    titleLarge = DefaultTypography.titleLarge.strong(FontWeight.SemiBold),
+    titleMedium = DefaultTypography.titleMedium.strong(FontWeight.SemiBold),
     titleSmall = DefaultTypography.titleSmall.strong(FontWeight.Medium),
     bodyLarge = DefaultTypography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = DefaultTypography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = DefaultTypography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = DefaultTypography.labelLarge.strong(FontWeight.Medium),
+    bodyMedium = DefaultTypography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = DefaultTypography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = DefaultTypography.labelLarge.strong(FontWeight.SemiBold),
     labelMedium = DefaultTypography.labelMedium.strong(FontWeight.Medium),
     labelSmall = DefaultTypography.labelSmall.strong(FontWeight.Medium),
 )
 
 val OpensungShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
 )
 
+/** Build a complete Material scheme from one of the menu colour themes. */
+private fun paletteScheme(look: MenuLook, dark: Boolean): ColorScheme {
+    var accent = Color(look.accent.toInt())
+    // Keep the accent readable against the surfaces it will sit on.
+    if (dark && accent.luminance() < 0.32f) accent = lerp(accent, Color.White, 0.42f)
+    if (!dark && accent.luminance() > 0.68f) accent = lerp(accent, Color.Black, 0.32f)
+
+    val primary = if (dark) lerp(accent, Color.White, 0.18f) else lerp(accent, Color.Black, 0.12f)
+    val onPrimary = if (primary.luminance() > 0.52f) Color(0xFF101418) else Color.White
+    val primaryContainer = if (dark) lerp(accent, Color(0xFF101318), 0.68f) else lerp(accent, Color.White, 0.78f)
+    val onPrimaryContainer = if (dark) lerp(accent, Color.White, 0.82f) else lerp(accent, Color.Black, 0.62f)
+
+    val secondary = lerp(accent, if (dark) Color(0xFFB7C4D8) else Color(0xFF536278), 0.55f)
+    val secondaryContainer = if (dark) lerp(secondary, Color(0xFF12151A), 0.66f) else lerp(secondary, Color.White, 0.76f)
+    val onSecondaryContainer = if (dark) lerp(secondary, Color.White, 0.8f) else lerp(secondary, Color.Black, 0.6f)
+
+    val tertiary = if (dark) lerp(accent, Color(0xFFFFD6A8), 0.48f) else lerp(accent, Color(0xFF7A4E12), 0.45f)
+    val tertiaryContainer = if (dark) lerp(tertiary, Color(0xFF17130E), 0.68f) else lerp(tertiary, Color.White, 0.8f)
+    val onTertiaryContainer = if (dark) lerp(tertiary, Color.White, 0.82f) else lerp(tertiary, Color.Black, 0.64f)
+
+    val plateTint = Color((look.plate.toInt() and 0x00FFFFFF) or 0xFF000000.toInt())
+    val base = if (dark) {
+        lerp(Color(0xFF0D1015), plateTint, 0.16f)
+    } else {
+        lerp(Color(0xFFF7F8FB), accent, 0.035f)
+    }
+    val onBase = if (dark) Color(0xFFE8EAF0) else Color(0xFF14171C)
+    val onBaseVariant = if (dark) Color(0xFFC1C7D2) else Color(0xFF454B55)
+    val outline = if (dark) Color(0xFF8A919D) else Color(0xFF6E7683)
+    val outlineVariant = if (dark) Color(0xFF3A404B) else Color(0xFFC5CBD5)
+    val surfaceLowest = if (dark) lerp(base, Color.Black, 0.25f) else Color.White
+    val surfaceLow = if (dark) lerp(base, Color.White, 0.035f) else lerp(base, Color.Black, 0.025f)
+    val surfaceContainer = if (dark) lerp(base, Color.White, 0.065f) else lerp(base, Color.Black, 0.045f)
+    val surfaceHigh = if (dark) lerp(base, Color.White, 0.10f) else lerp(base, Color.Black, 0.075f)
+    val surfaceHighest = if (dark) lerp(base, Color.White, 0.14f) else lerp(base, Color.Black, 0.11f)
+    val surfaceBright = if (dark) lerp(base, Color.White, 0.22f) else base
+    val surfaceDim = if (dark) lerp(base, Color.Black, 0.12f) else lerp(base, Color.Black, 0.12f)
+
+    return if (dark) {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = if (secondary.luminance() > 0.52f) Color(0xFF101418) else Color.White,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = if (tertiary.luminance() > 0.52f) Color(0xFF101418) else Color.White,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = base,
+            onBackground = onBase,
+            surface = base,
+            onSurface = onBase,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = onBaseVariant,
+            outline = outline,
+            outlineVariant = outlineVariant,
+            surfaceDim = surfaceDim,
+            surfaceBright = surfaceBright,
+            surfaceContainerLowest = surfaceLowest,
+            surfaceContainerLow = surfaceLow,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            inverseSurface = onBase,
+            inverseOnSurface = base,
+            inversePrimary = lerp(primary, Color.Black, 0.25f),
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = if (secondary.luminance() > 0.52f) Color(0xFF101418) else Color.White,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = if (tertiary.luminance() > 0.52f) Color(0xFF101418) else Color.White,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = base,
+            onBackground = onBase,
+            surface = base,
+            onSurface = onBase,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = onBaseVariant,
+            outline = outline,
+            outlineVariant = outlineVariant,
+            surfaceDim = surfaceDim,
+            surfaceBright = surfaceBright,
+            surfaceContainerLowest = surfaceLowest,
+            surfaceContainerLow = surfaceLow,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            inverseSurface = onBase,
+            inverseOnSurface = base,
+            inversePrimary = lerp(primary, Color.White, 0.45f),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun OpensungTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun OpensungTheme(
+    mode: ThemeMode = ThemeMode.SYSTEM,
+    palette: MenuLook? = null,
+    content: @Composable () -> Unit,
+) {
     val systemDark = isSystemInDarkTheme()
     val dark = when (mode) {
         ThemeMode.SYSTEM -> systemDark
@@ -142,15 +262,17 @@ fun OpensungTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () ->
     }
     val context = LocalContext.current
     val scheme = when {
+        palette != null -> paletteScheme(palette, dark)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
         dark -> OpensungDark
         else -> OpensungLight
     }
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = scheme,
-        typography = OpensungTypography,
+        motionScheme = MotionScheme.expressive(),
         shapes = OpensungShapes,
+        typography = OpensungTypography,
         content = content,
     )
 }
