@@ -18,12 +18,28 @@ object OpensungNotes {
     const val PACKAGE = "com.neddy.nnotes"
     const val ACTION_NEW_NOTE = "com.neddy.nnotes.action.NEW_NOTE"
 
-    fun isInstalled(context: Context): Boolean = try {
-        context.packageManager.getPackageInfo(PACKAGE, 0)
-        true
-    } catch (t: Throwable) {
-        false
+    /** Release and debug builds use different application ids; accept either installed one. */
+    private val PACKAGES = listOf(PACKAGE, "$PACKAGE.debug")
+
+    fun installedPackage(context: Context): String? {
+        val pm = context.packageManager
+        for (pkg in PACKAGES) {
+            if (runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess) return pkg
+        }
+        // Package visibility on Android 11+ can hide a package even when its activity handles the action.
+        val probes = listOf(
+            Intent(ACTION_NEW_NOTE),
+            Intent(Intent.ACTION_SEND).setType("image/png"),
+        )
+        for (probe in probes) {
+            val match = runCatching { pm.queryIntentActivities(probe, 0) }.getOrDefault(emptyList())
+                .firstOrNull { it.activityInfo?.packageName?.startsWith(PACKAGE) == true }
+            match?.activityInfo?.packageName?.let { return it }
+        }
+        return null
     }
+
+    fun isInstalled(context: Context): Boolean = installedPackage(context) != null
 
     /** Open a blank note, or one whose first page is [image] when supplied. */
     fun openNewNote(
@@ -32,8 +48,9 @@ object OpensungNotes {
         mime: String? = null,
         title: String? = null,
     ): Boolean {
+        val pkg = installedPackage(context) ?: return false
         val mimeType = mime ?: "image/png"
-        val intent = Intent(ACTION_NEW_NOTE).setPackage(PACKAGE).apply {
+        val intent = Intent(ACTION_NEW_NOTE).setPackage(pkg).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (image != null) {
                 type = mimeType
@@ -51,7 +68,7 @@ object OpensungNotes {
         } catch (t: Throwable) {
             if (image == null) return false
             // Older Opensung Notes builds without the NEW_NOTE action can still receive a shared image.
-            val send = Intent(Intent.ACTION_SEND).setPackage(PACKAGE).setType(mimeType).apply {
+            val send = Intent(Intent.ACTION_SEND).setPackage(pkg).setType(mimeType).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 putExtra(Intent.EXTRA_STREAM, image)
                 if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_TITLE, title)

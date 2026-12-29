@@ -18,6 +18,14 @@
     <!-- Android 11+ package visibility: Quick Note hands off to Opensung Notes when installed. -->
     <queries>
         <package android:name="com.neddy.nnotes" />
+        <package android:name="com.neddy.nnotes.debug" />
+        <intent>
+            <action android:name="com.neddy.nnotes.action.NEW_NOTE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
     </queries>
 
     <application
