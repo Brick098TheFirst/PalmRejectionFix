@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // the workflow passes these from module.prop so app and module never drift
-        versionCode = (project.findProperty("versionCode") as String? ?: "30100").toInt()
-        versionName = project.findProperty("versionName") as String? ?: "3.1.0"
+        versionCode = (project.findProperty("versionCode") as String? ?: "30101").toInt()
+        versionName = project.findProperty("versionName") as String? ?: "3.1.1"
     }
 
     buildTypes {
