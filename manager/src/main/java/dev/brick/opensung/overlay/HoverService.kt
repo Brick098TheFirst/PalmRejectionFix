@@ -268,9 +268,14 @@ class HoverService : Service() {
                 if (message != null) handler.post { toast(message) }
             }
 
-            "magnifier", "aircommand", "sketch" -> {
+            "magnifier", "aircommand" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
+            }
+
+            "dex" -> thread(name = "dex-action") {
+                val message = PenButton.performSlot(this, slot)
+                if (message != null) handler.post { toast(message) }
             }
         }
     }

@@ -18,17 +18,18 @@ import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Cursor
 import dev.brick.opensung.core.Daemon
+import dev.brick.opensung.core.DeXManager
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
 import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.OpensungNotes
-import dev.brick.opensung.core.OpensungSketch
 import dev.brick.opensung.capture.CaptureWorkspace
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.ScreenshotA11yService
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
+import dev.brick.opensung.dex.DeXService
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
@@ -112,6 +113,23 @@ class MainActivity : ComponentActivity() {
                         onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
                         onShowTouches = ::setShowTouches,
                         onRunAction = ::runAction,
+                        onDeXEnter = ::enterDeX,
+                        onDeXExit = ::exitDeX,
+                        onDeXOpen = ::openDeX,
+                        onDeXWallpaper = { key -> savePrefs(state.prefs.copy(dexWallpaper = key)) },
+                        onDeXResetLayout = {
+                            savePrefs(state.prefs.copy(dexLayoutReady = false, dexDesktop = emptyList(), dexPinned = emptyList()))
+                        },
+                        onDeXFreeform = { on ->
+                            val next = state.prefs.copy(dexFreeform = on)
+                            savePrefs(next)
+                            if (next.dexEnabled) {
+                                lifecycleScope.launch {
+                                    withContext(Dispatchers.IO) { DeXManager.applyEnvironment(this@MainActivity, next) }
+                                    refresh()
+                                }
+                            }
+                        },
                     ),
                 )
 
@@ -242,7 +260,7 @@ class MainActivity : ComponentActivity() {
                     appVersion = BuildConfig.VERSION_NAME,
                     screenshotService = screenshotService(),
                     notesInstalled = OpensungNotes.isInstalled(this@MainActivity),
-                    sketchInstalled = OpensungSketch.isInstalled(this@MainActivity),
+                    dexStatus = DeXManager.status(prefs),
                 )
             }
             state = fresh
@@ -280,12 +298,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // --- Opensung DeX ----------------------------------------------------------
+
+    private fun enterDeX() {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val prefs = Store.load(this@MainActivity).copy(dexEnabled = true)
+                DeXManager.enter(this@MainActivity, prefs)
+            }
+            if (!ok) {
+                toast("Could not enter Opensung DeX")
+            } else {
+                DeXService.start(this@MainActivity)
+                DeXManager.openHome(this@MainActivity)
+            }
+            refresh()
+        }
+    }
+
+    private fun exitDeX() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { DeXManager.exitAndRestore(this@MainActivity) }
+            refresh()
+        }
+    }
+
+    private fun openDeX() {
+        if (state.prefs.dexEnabled) {
+            DeXManager.openHome(this)
+            refresh()
+        } else {
+            enterDeX()
+        }
+    }
+
     /** Run an Air Command tool from the Home or Features tiles. */
     private fun runAction(slot: Slot) {
         when (slot.type) {
             "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
             "menu" -> HoverService.toggleMenuFrom(this)
-            "app", "sketch", "magnifier", "aircommand" -> {
+            "app", "magnifier", "aircommand" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
             }

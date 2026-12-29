@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols "wifi" (Apache License 2.0) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateY="960">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M480-120 0-600q95-97 219.5-148.5T480-800q137 0 261.5 51.5T960-600L480-120Zm0-112 168-168q-36-28-80-42t-88-14q-44 0-88 14t-80 42l168 168Z" />
+    </group>
+</vector>

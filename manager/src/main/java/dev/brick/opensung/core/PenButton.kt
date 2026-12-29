@@ -79,12 +79,6 @@ object PenButton {
                 null
             }
 
-            "sketch" -> if (OpensungSketch.launchNew(context)) {
-                null
-            } else {
-                "Opensung Sketch is not installed"
-            }
-
             else -> null
         }
     }

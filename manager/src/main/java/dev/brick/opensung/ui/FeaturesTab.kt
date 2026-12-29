@@ -28,7 +28,7 @@ import dev.brick.opensung.core.Slot
 
 /**
  * The Samsung-style S Pen feature hub: every tool in one place, the pen-button map,
- * and the integrations that make captures, notes and sketching work together.
+ * and the integrations that make captures and notes work together.
  */
 @Composable
 fun FeaturesTab(
@@ -47,9 +47,9 @@ fun FeaturesTab(
         Triple("Quick Note", "A new page in seconds, with Opensung Notes hand-off", R.drawable.ic_pen) to Slot("note", label = "Quick note"),
         Triple("Air Command", "The large command hub for every pen tool", R.drawable.ic_aircommand) to Slot("aircommand", label = "Air Command"),
         Triple("Magnifier", "Capture and zoom into the screen from 1x to 6x", R.drawable.ic_magnifier) to Slot("magnifier", label = "Magnifier"),
+        Triple("Opensung DeX", "A desktop with a Windows-like taskbar and freeform windows", R.drawable.ic_dex) to Slot("dex", label = "Opensung DeX"),
         Triple("Screenshot", "Android's own screenshot with thumbnail", R.drawable.ic_screenshot) to Slot("screenshot", label = "Screenshot"),
         Triple("Opensung Notes", "Open a blank note in the notes companion", R.drawable.ic_pen) to Slot("notes", label = "Opensung note"),
-        Triple("Opensung Sketch", "A fresh S Pen drawing canvas", R.drawable.ic_brush) to Slot("sketch", label = "Opensung Sketch"),
     )
 
     PageScroller(modifier) {
@@ -182,7 +182,7 @@ fun FeaturesTab(
                 detail = "Show the floating menu immediately when the S Pen enters hover range.",
             )
             InfoRow("Opensung Notes", if (state.notesInstalled) "Installed — note hand-off ready" else "Not installed — built-in page used")
-            InfoRow("Opensung Sketch", if (state.sketchInstalled) "Installed — sketch action ready" else "Not installed — install Opensung Sketch")
+            InfoRow("Opensung DeX", if (state.dexStatus.enabled) "Active — ${state.dexStatus.taskbarSummary()}" else "Off — open the DeX tab to enter desktop mode")
             InfoRow("Screen capture", if (state.screenshotService) "Accessibility frame capture connected" else "Root screencap fallback")
             InfoRow("Floating pen button", if (prefs.iconEnabled) "On · ${prefs.buttonTheme.title}" else "Hidden")
         }

@@ -89,6 +89,12 @@ data class ManagerActions(
     val onTheme: (ThemeMode) -> Unit,
     val onShowTouches: (Boolean) -> Unit,
     val onRunAction: (Slot) -> Unit,
+    val onDeXEnter: () -> Unit,
+    val onDeXExit: () -> Unit,
+    val onDeXOpen: () -> Unit,
+    val onDeXWallpaper: (String) -> Unit,
+    val onDeXResetLayout: () -> Unit,
+    val onDeXFreeform: (Boolean) -> Unit,
 )
 
 /** The seven pages, in the order they appear in the navigation. */
@@ -97,7 +103,8 @@ private enum class Tab(
     val label: String,
     @DrawableRes val icon: Int,
 ) {
-    HOME("S Pen dashboard", "Home", R.drawable.ic_pen),
+    HOME("Dashboard", "Home", R.drawable.ic_pen),
+    DEX("Opensung DeX", "DeX", R.drawable.ic_dex),
     PALM("Palm rejection", "Palm", R.drawable.ic_palm),
     PEN("Pen button", "Pen", R.drawable.ic_stylus),
     FEATURES("S Pen features", "Tools", R.drawable.ic_aircommand),
@@ -123,8 +130,8 @@ fun ManagerScreen(
     val selected = Tab.entries[index]
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rail = maxWidth >= 960.dp
-        val tabs = maxWidth >= 640.dp && !rail
+        val rail = maxWidth >= 1000.dp
+        val tabs = maxWidth >= 520.dp && !rail
 
         if (rail) {
             Row(Modifier.fillMaxSize()) {
@@ -286,6 +293,17 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             onToggleAutoOpen = actions.onToggleAutoOpen,
             onRunAction = actions.onRunAction,
             onOpenDrawTest = actions.onOpenDrawTest,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Tab.DEX -> DeXTab(
+            state = state,
+            onEnter = actions.onDeXEnter,
+            onExit = actions.onDeXExit,
+            onOpen = actions.onDeXOpen,
+            onWallpaper = actions.onDeXWallpaper,
+            onResetLayout = actions.onDeXResetLayout,
+            onFreeform = actions.onDeXFreeform,
             modifier = Modifier.fillMaxSize(),
         )
 

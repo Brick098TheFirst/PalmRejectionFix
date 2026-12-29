@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Opensung S Pen Manager</string>
+    <string name="app_name">Opensung Manager</string>
     <string name="channel_name">Pen menu</string>
     <string name="channel_desc">Keeps the pen icon ready</string>
     <string name="tile_name">Palm rejection</string>
+    <string name="dex_app_name">Opensung DeX</string>
+    <string name="dex_tile_name">Opensung DeX</string>
+    <string name="dex_channel_name">Opensung DeX</string>
+    <string name="dex_channel_desc">Keeps the DeX taskbar ready while desktop mode is active</string>
+    <string name="dex_notification_text">DeX desktop taskbar is running</string>
     <string name="notification_text">Pen menu ready</string>
     <string name="a11y_label">Opensung screenshot</string>
     <string name="a11y_summary">Takes screenshots for the pen menu</string>

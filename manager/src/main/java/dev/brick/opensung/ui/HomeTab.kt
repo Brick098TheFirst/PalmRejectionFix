@@ -78,7 +78,7 @@ fun HomeTab(
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "S Pen Manager",
+                                text = "Opensung Manager",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -180,7 +180,7 @@ fun HomeTab(
                     Triple("Magnifier", "Zoom the screen", R.drawable.ic_magnifier) to Slot("magnifier", label = "Magnifier"),
                     Triple("Screenshot", "System capture", R.drawable.ic_screenshot) to Slot("screenshot", label = "Screenshot"),
                     Triple("Opensung Notes", "New blank note", R.drawable.ic_pen) to Slot("notes", label = "Opensung note"),
-                    Triple("Opensung Sketch", "S Pen studio", R.drawable.ic_brush) to Slot("sketch", label = "Opensung Sketch"),
+                    Triple("Opensung DeX", "Desktop mode", R.drawable.ic_dex) to Slot("dex", label = "Opensung DeX"),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items.chunked(cols).forEach { row ->

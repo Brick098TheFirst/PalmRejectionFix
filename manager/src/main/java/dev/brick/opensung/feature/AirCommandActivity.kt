@@ -59,7 +59,7 @@ import dev.brick.opensung.ui.OpensungTheme
 
 /**
  * Air Command: the S Pen command hub. One large, pen-friendly surface that gathers the
- * tools people reach for while writing: capture, note, magnifier, sketch, screenshot and
+ * tools people reach for while writing: capture, note, magnifier, screenshot and
  * the floating pen menu. It can be opened from the pen button, a menu shortcut or the
  * manager's Features tab.
  */
@@ -76,7 +76,6 @@ class AirCommandActivity : ComponentActivity() {
             ) {
                 AirCommandScreen(
                     notesInstalled = dev.brick.opensung.core.OpensungNotes.isInstalled(this),
-                    sketchInstalled = dev.brick.opensung.core.OpensungSketch.isInstalled(this),
                     onRun = ::runAndClose,
                     onClose = { finish() },
                 )
@@ -117,7 +116,6 @@ private data class Command(
 @Composable
 private fun AirCommandScreen(
     notesInstalled: Boolean,
-    sketchInstalled: Boolean,
     onRun: (Slot) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -127,20 +125,15 @@ private fun AirCommandScreen(
         Command("Quick Note", "A fresh note, right now", R.drawable.ic_pen, Slot("note", label = "Quick note")),
         Command("Screenshot", "System screenshot with thumbnail", R.drawable.ic_screenshot, Slot("screenshot", label = "Screenshot")),
         Command("Magnifier", "Zoom into the screen with the pen", R.drawable.ic_magnifier, Slot("magnifier", label = "Magnifier")),
+        Command("Opensung DeX", "Desktop mode with taskbar and windows", R.drawable.ic_dex, Slot("dex", label = "Opensung DeX")),
         Command("Pen menu", "Open the floating pen button menu", R.drawable.ic_apps, Slot("menu", label = "Pen menu")),
-        Command(
-            "Opensung Sketch",
-            if (sketchInstalled) "Open a fresh S Pen canvas" else "Install the sketch studio to draw",
-            R.drawable.ic_brush,
-            Slot("sketch", label = "Opensung Sketch"),
-        ),
         Command(
             "Opensung Notes",
             if (notesInstalled) "Open a blank note in Notes" else "Opensung Notes is not installed",
             R.drawable.ic_pen,
             Slot("notes", label = "Opensung note"),
         ),
-        Command("S Pen Manager", "Drivers, gestures and all settings", R.drawable.ic_settings, Slot("manager", label = "S Pen Manager")),
+        Command("Opensung Manager", "Drivers, gestures and all settings", R.drawable.ic_settings, Slot("manager", label = "Opensung Manager")),
         Command("Palm rejection", "Flip finger blocking on or off", R.drawable.ic_palm, Slot("palm", label = "Palm rejection")),
     )
 
