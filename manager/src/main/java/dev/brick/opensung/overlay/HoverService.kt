@@ -252,7 +252,7 @@ class HoverService : Service() {
 
             ACTION_MENU -> toggleMenu()
 
-            "select", "write", "note" -> launchCapture(slot)
+            "select", "write", "note", "notes" -> launchCapture(slot)
 
             // "palm" flips config.conf and restarts the daemon, which needs root and
             // therefore a thread of its own
@@ -341,7 +341,7 @@ class HoverService : Service() {
                 handler.post { toggleMenu() }
                 return@thread
             }
-            if (action.type == "select" || action.type == "write" || action.type == "note") {
+            if (action.type == "select" || action.type == "write" || action.type == "note" || action.type == "notes") {
                 handler.post { launchCapture(action) }
                 return@thread
             }

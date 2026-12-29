@@ -47,10 +47,20 @@ fun ActionPicker(
                 )
                 NavRow(
                     title = "Quick note",
-                    detail = "A blank page for handwriting or a quick sketch.",
+                    detail = "Opens a fresh note in Opensung Notes when installed, otherwise a built-in pen page.",
                     icon = painterResource(R.drawable.ic_pen),
                     selected = current.type == "note",
                     onClick = { onPick(Slot(type = "note", label = "Quick note")) },
+                )
+            }
+
+            SectionCard(title = "Opensung Notes") {
+                NavRow(
+                    title = "New note in Opensung Notes",
+                    detail = "Open a blank note straight in the companion notes app, without the capture page.",
+                    icon = painterResource(R.drawable.ic_pen),
+                    selected = current.type == "notes",
+                    onClick = { onPick(Slot(type = "notes", label = "Opensung note")) },
                 )
             }
 

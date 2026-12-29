@@ -15,6 +15,11 @@
          GET_USAGE_STATS app-op at install time, so there is no prompt -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
 
+    <!-- Android 11+ package visibility: Quick Note hands off to Opensung Notes when installed. -->
+    <queries>
+        <package android:name="com.neddy.nnotes" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

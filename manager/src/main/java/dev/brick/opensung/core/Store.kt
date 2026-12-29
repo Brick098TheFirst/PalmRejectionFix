@@ -58,10 +58,13 @@ enum class MenuLayout(val key: String, val title: String) {
 
     /** one row of icons, no names - the shortest menu there is */
     STRIP("strip", "Strip"),
+
+    /** bubbles in a half-ring opening towards the middle of the screen */
+    FAN("fan", "Fan"),
     ;
 
-    /** the shapes that are drawn as a card, as opposed to the ring */
-    val isCard: Boolean get() = this != RADIAL
+    /** the shapes that are drawn as a card, as opposed to the bubble layouts */
+    val isCard: Boolean get() = this != RADIAL && this != FAN
 
     /** only the list has room for names */
     val hasLabels: Boolean get() = this == LIST
@@ -77,6 +80,9 @@ enum class MenuAnimation(val key: String, val title: String, val detail: String)
     FADE("fade", "Fade", "A calm, staggered fade. The quietest of the four."),
     SLIDE("slide", "Slide", "Slides out from the icon; ring bubbles travel outward with it."),
     DROP("drop", "Drop", "Drops into place with a soft overshoot, both card and ring."),
+    POP("pop", "Pop", "Punches out of the icon with an elastic overshoot and a little bounce."),
+    SPIN("spin", "Spin", "Twirls open while scaling up; bubbles orbit into their places."),
+    FLIP("flip", "Flip", "Turns over on its vertical axis like a card being revealed."),
     ;
 
     companion object {
@@ -94,6 +100,15 @@ enum class MenuLook(val key: String, val title: String) {
 
     /** almost see-through dark plate, frosted */
     GLASS("glass", "Glass"),
+
+    /** pure black plate, crisp white glyphs: no glow on OLED and blends into dark apps */
+    AMOLED("amoled", "Black"),
+
+    /** deep ocean-blue plate with pale cyan glyphs */
+    OCEAN("ocean", "Ocean"),
+
+    /** warm paper-cream plate with dark brown glyphs */
+    PAPER("paper", "Paper"),
     ;
 
     companion object {
@@ -135,6 +150,14 @@ data class Prefs(
     val menuText: Boolean = true,
     val menuAnimation: MenuAnimation = MenuAnimation.SCALE,
     val menuLook: MenuLook = MenuLook.DARK,
+    /** floating icon diameter in dp (40..64) */
+    val iconSizeDp: Float = 48f,
+    /** light haptic tick when a pen picks a menu entry or grabs the icon */
+    val menuHaptic: Boolean = true,
+    /** a pen touch outside the open card closes it immediately instead of restarting its timer */
+    val menuCloseOutside: Boolean = false,
+    /** Quick Note opens a fresh note in Opensung Notes when that app is installed */
+    val quickNoteInNotes: Boolean = true,
     val slots: List<Slot> = defaultSlots(),
     val penActions: Map<String, Slot> = emptyMap(),
     val exemptPalm: List<String> = emptyList(),
@@ -209,6 +232,10 @@ object Store {
             .put("menuText", prefs.menuText)
             .put("menuAnimation", prefs.menuAnimation.key)
             .put("menuLook", prefs.menuLook.key)
+            .put("iconSizeDp", prefs.iconSizeDp.toDouble())
+            .put("menuHaptic", prefs.menuHaptic)
+            .put("menuCloseOutside", prefs.menuCloseOutside)
+            .put("quickNoteInNotes", prefs.quickNoteInNotes)
             .put("slots", slotsJson(prefs.slots.take(Prefs.SLOT_COUNT)))
             .put("penActions", actions)
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
@@ -275,6 +302,10 @@ object Store {
             menuText = json.optBoolean("menuText", true),
             menuAnimation = MenuAnimation.from(json.optString("menuAnimation")),
             menuLook = MenuLook.from(json.optString("menuLook")),
+            iconSizeDp = json.optDouble("iconSizeDp", 48.0).toFloat().coerceIn(40f, 64f),
+            menuHaptic = json.optBoolean("menuHaptic", true),
+            menuCloseOutside = json.optBoolean("menuCloseOutside", false),
+            quickNoteInNotes = json.optBoolean("quickNoteInNotes", true),
             slots = slots.take(Prefs.SLOT_COUNT),
             penActions = actions,
             exemptPalm = parseList(json, "exemptPalm"),

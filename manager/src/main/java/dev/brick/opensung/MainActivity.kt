@@ -20,6 +20,7 @@ import dev.brick.opensung.core.Cursor
 import dev.brick.opensung.core.Daemon
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
+import dev.brick.opensung.core.OpensungNotes
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.ScreenshotA11yService
@@ -81,6 +82,10 @@ class MainActivity : ComponentActivity() {
                     onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
                     onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
                     onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
+                    onIconSize = { size -> savePrefs(state.prefs.copy(iconSizeDp = size)) },
+                    onMenuHaptic = { on -> savePrefs(state.prefs.copy(menuHaptic = on)) },
+                    onCloseOutside = { on -> savePrefs(state.prefs.copy(menuCloseOutside = on)) },
+                    onQuickNoteInNotes = { on -> savePrefs(state.prefs.copy(quickNoteInNotes = on)) },
                     onSlotClick = ::openPicker,
                     onClearSlot = ::clearSlot,
                     onRefresh = { Root.retry(); refresh() },
@@ -222,6 +227,7 @@ class MainActivity : ComponentActivity() {
                     penFiles = cursor.penFiles,
                     appVersion = BuildConfig.VERSION_NAME,
                     screenshotService = screenshotService(),
+                    notesInstalled = OpensungNotes.isInstalled(this@MainActivity),
                 )
             }
             state = fresh

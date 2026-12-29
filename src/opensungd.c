@@ -496,6 +496,7 @@ struct idev {
     int err_logged;
     int combined;      /* this node carries pen *and* finger events */
     int combined_logged;
+    int mirrored;      /* touch: Android reads our uinput mirror, not this node */
 };
 
 /*
@@ -1050,8 +1051,10 @@ static int penstate_update(struct penstate *s, int64_t now, int idle_ms, int sta
      * suspend, controller reset). Never hold the block on a pen gone silent.
      */
     if (near && stale_ms > 0 && (s->tool_pen || s->tool_rubber) && !s->touching && s->pressure == 0 &&
-        (now - s->last_event) > stale_ms)
+        (now - s->last_event) > stale_ms) {
         near = 0;
+        snprintf(s->reason, sizeof s->reason, "stale pen state (no events)");
+    }
 
     if (near != s->near) {
         s->near = near;
@@ -1620,6 +1623,8 @@ static void poll_button_gestures(void)
 static volatile sig_atomic_t g_stop;
 static int64_t g_trace_until;
 static char g_scan_err[96];
+/* only the daemon mirrors touch nodes; -d, -p and -B must leave the panel alone */
+static int g_mirror_touch;
 
 /* ------------------------------------------------------------------ *
  * combined nodes: filter instead of grab
@@ -1658,13 +1663,31 @@ static struct filterdev *filter_for(const struct idev *dev)
 {
     int i;
 
-    for (i = 0; i < g.ntouch; i++)
-        if (&g.touch[i] == dev)
+    /* Lookup by source path, not by array position: devices are removed with
+     * swap-and-pop, so an index would silently point at another node's mirror. */
+    for (i = 0; i < MAX_TOUCH + MAX_PENS; i++)
+        if (g_filters[i].src[0] && !strcmp(g_filters[i].src, dev->path))
             return &g_filters[i];
-    for (i = 0; i < g.npens; i++)
-        if (&g.pens[i] == dev)
-            return &g_filters[MAX_TOUCH + i];
     return NULL;
+}
+
+static struct filterdev *filter_alloc(const char *path)
+{
+    struct filterdev *free_slot = NULL;
+    int i;
+
+    for (i = 0; i < MAX_TOUCH + MAX_PENS; i++) {
+        if (g_filters[i].src[0] && !strcmp(g_filters[i].src, path))
+            return &g_filters[i];
+        if (!g_filters[i].src[0] && !free_slot)
+            free_slot = &g_filters[i];
+    }
+    if (!free_slot)
+        return NULL;
+    memset(free_slot, 0, sizeof *free_slot);
+    free_slot->uinp = -1;
+    snprintf(free_slot->src, sizeof free_slot->src, "%s", path);
+    return free_slot;
 }
 
 /*
@@ -1810,8 +1833,8 @@ static int filter_create(struct filterdev *f, const struct idev *src)
     f->state = 2;
     fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
-        log_msg(LOG_INFO, "cannot open /dev/uinput (%s): %s cannot be filtered, fingers on it "
-                          "stay unblocked",
+        log_msg(LOG_INFO, "cannot open /dev/uinput (%s): %s cannot be mirrored, falling back "
+                          "to a direct grab",
                 strerror(errno), src->name);
         return -1;
     }
@@ -1871,8 +1894,8 @@ static int filter_create(struct filterdev *f, const struct idev *src)
     f->cur_slot = 0;
     f->suppressing = 0;
     memset(f->active, 0, sizeof f->active);
-    log_msg(LOG_INFO, "filtering %s (%s) instead of grabbing it: pen input is re-injected, "
-                      "fingers are dropped while the pen is in range",
+    log_msg(LOG_INFO, "mirroring %s (%s) through a virtual device: pen input is kept, fingers "
+                      "are dropped while the pen is in range",
             src->name, src->path);
     return 0;
 }
@@ -1887,6 +1910,18 @@ static void filter_destroy(struct filterdev *f)
     f->state = 0;
     f->suppressing = 0;
     memset(f->active, 0, sizeof f->active);
+}
+
+/* Detach a mirror from a device that disappeared (or is closing). */
+static void filter_release(struct idev *dev)
+{
+    struct filterdev *f = filter_for(dev);
+
+    if (!f)
+        return;
+    filter_destroy(f);
+    memset(f, 0, sizeof *f);
+    f->uinp = -1;
 }
 
 /* forward a batch read from a filtered node */
@@ -1928,6 +1963,10 @@ static void dev_close(struct idev *dev)
 {
     if (dev->fd < 0)
         return;
+    if (dev->mirrored) {
+        filter_release(dev);
+        dev->mirrored = 0;
+    }
     if (dev->grabbed) {
         ioctl(dev->fd, EVIOCGRAB, (void *)0);
         dev->grabbed = 0;
@@ -1971,8 +2010,13 @@ static void filter_open_and_grab(struct idev *dev, int on)
 {
     struct filterdev *f = filter_for(dev);
 
-    if (!f)
-        return;
+    if (!f) {
+        if (!on)
+            return;
+        f = filter_alloc(dev->path);
+        if (!f)
+            return;
+    }
     if (!on) {
         if (f->state == 1) {
             filter_forward(f, dev, NULL, 0, 0); /* flush + unsuppress */
@@ -2007,6 +2051,41 @@ static void filter_open_and_grab(struct idev *dev, int on)
     touch_grab(dev, 1);
 }
 
+/*
+ * Put a pure touchscreen behind a persistent uinput mirror.
+ *
+ * Raw EVIOCGRAB has a subtle trap: Android's InputReader keeps reading the same
+ * evdev fd, which simply stops delivering events while we hold the grab. If a
+ * finger (or palm) was already down when the pen arrived, Android never sees its
+ * up - it missed it while grabbed - and stays convinced that contact is still
+ * down. After the pen leaves the touchscreen looks "dead" to fingers (only the
+ * separate pen device works) until the screen turns off and InputReader resets.
+ *
+ * A mirror keeps Android's view consistent: it only ever reads our uinput
+ * device, and the filter emits proper slot cancels when the block engages. The
+ * physical node stays grabbed for as long as the mirror lives, so Android can
+ * never race it. If uinput is unavailable the old grab-only path remains.
+ */
+static int filter_start_touch(struct idev *dev)
+{
+    struct filterdev *f = filter_alloc(dev->path);
+
+    if (!f)
+        return 0;
+    if (f->state == 0)
+        filter_create(f, dev);
+    if (f->state != 1) {
+        f->retry_at = now_ms() + 30000;
+        return 0;
+    }
+    if (touch_grab(dev, 1) < 0) {
+        filter_release(dev);
+        return 0;
+    }
+    dev->mirrored = 1;
+    return 1;
+}
+
 static void apply_block(int on)
 {
     int i;
@@ -2014,6 +2093,15 @@ static void apply_block(int on)
     for (i = 0; i < g.ntouch; i++) {
         struct idev *dev = &g.touch[i];
 
+        if (dev->mirrored) {
+            /* The source is always grabbed; just tell the mirror to start/stop
+             * dropping fingers. An empty batch flushes the cancel frame. */
+            struct filterdev *f = filter_for(dev);
+
+            if (f && f->state == 1)
+                filter_forward(f, dev, NULL, 0, on);
+            continue;
+        }
         if (!dev->combined) {
             touch_grab(dev, on);
             continue;
@@ -2083,8 +2171,14 @@ static void touch_add(const struct idev *probe, const char *why)
      * Android, and it lets the daemon see finger contacts and notice a node that
      * also reports the pen before it decides how to block it */
     dev_open_fd(&g.touch[g.ntouch - 1]);
-    if (g.bs.blocked)
+    if (g_mirror_touch && !g.dry_run && filter_start_touch(&g.touch[g.ntouch - 1])) {
+        struct filterdev *f = filter_for(&g.touch[g.ntouch - 1]);
+
+        if (g.bs.blocked && f)
+            filter_forward(f, &g.touch[g.ntouch - 1], NULL, 0, 1);
+    } else if (g.bs.blocked) {
         touch_grab(&g.touch[g.ntouch - 1], 1);
+    }
 }
 
 static int dev_is_tracked(const char *path)
@@ -2119,6 +2213,9 @@ static void scan_devices(void)
     for (i = 0; i < g.ntouch;) {
         if (!dev_alive(&g.touch[i])) {
             log_msg(LOG_INFO, "touch device %s disappeared", g.touch[i].name);
+            if (g.touch[i].mirrored)
+                filter_release(&g.touch[i]); /* destroy the virtual twin too */
+            g.touch[i].mirrored = 0;
             dev_close(&g.touch[i]);
             g.touch[i] = g.touch[--g.ntouch];
             continue;
@@ -2220,7 +2317,9 @@ static void grab_selftest(void)
         return;
     }
     for (i = 0; i < g.ntouch; i++) {
-        if (touch_grab(&g.touch[i], 1) == 0) {
+        if (g.touch[i].mirrored && g.touch[i].grabbed) {
+            ok++; /* already grabbed by the persistent mirror */
+        } else if (touch_grab(&g.touch[i], 1) == 0) {
             touch_grab(&g.touch[i], 0);
             ok++;
         } else {
@@ -2596,7 +2695,7 @@ static void drain_touch_events(void)
                 break;
             }
             count = decode_events(buf, (size_t)n, evs, ARRAY_LEN(evs));
-            if (dev->combined && dev->grabbed) {
+            if ((dev->combined || dev->mirrored) && dev->grabbed) {
                 struct filterdev *f = filter_for(dev);
 
                 if (f && f->state == 1) {
@@ -2766,9 +2865,16 @@ static void update_state(void)
             int pnear;
 
             if (tool >= 0) {
+                int was_tool = g.ps[i].tool_pen;
+
                 g.ps[i].tool_pen = tool;
                 g.ps[i].tool_reported_off = 1; /* proximity known: silence is not proximity */
-                if (tool)
+                /* Refresh activity only on a real 0->1 transition, never on every
+                 * poll: a tool bit that is stuck set (lost out-of-range report, or
+                 * a pen sensor that holds it) must still be caught by the safety
+                 * release, while a genuine motionless hover still gets the full
+                 * stale window from the event that brought the pen in. */
+                if (tool && !was_tool)
                     g.ps[i].last_event = now;
             }
             pnear = penstate_update(&g.ps[i], now, pen_hover_idle_ms(&g.pens[i]), stale_ms);
@@ -3370,6 +3476,7 @@ int main(int argc, char **argv)
 
     log_msg(LOG_INFO, "starting (version %s, dry-run %s, hover idle %d ms)", OPENSUNG_VERSION,
             g.dry_run ? "yes" : "no", hover_idle_ms());
+    g_mirror_touch = 1;
     write_pidfile(pid_path);
     g.started = now_ms();
     btn_init(&g.btn);
