@@ -20,4 +20,12 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
+
+    <!-- Magnifier captures the app behind it before drawing, so its window stays
+         translucent until the screenshot is ready. -->
+    <style name="Theme.Opensung.Translucent" parent="Theme.Opensung">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

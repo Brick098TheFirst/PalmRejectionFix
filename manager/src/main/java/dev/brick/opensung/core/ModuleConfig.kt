@@ -81,6 +81,31 @@ object ModuleConfig {
         setValue("enabled", if (on) "1" else "0", cacheDir)
 
     /**
+     * Apply a batch of keys in one edit and restart the daemon once. Profiles touch
+     * several timings at the same time; doing that through [setValue] would restart
+     * the daemon once per key and leave a window where half a profile is live.
+     */
+    fun setValues(values: Map<String, String>, cacheDir: File): Boolean {
+        if (values.isEmpty()) return true
+        var text = readConfig()
+        if (text.isBlank()) {
+            text = Root.readFile("$MODULE_DIR/config/default.conf")
+        }
+        if (text.isBlank()) return false
+        for ((key, value) in values) {
+            val line = Regex("(?m)^(\\s*" + Regex.escape(key) + "\\s*=\\s*).*$")
+            text = if (line.containsMatchIn(text)) {
+                line.replace(text, "${'$'}1$value")
+            } else {
+                "$key = $value\n$text"
+            }
+        }
+        if (!Root.writeFile(CONFIG, text, cacheDir)) return false
+        applyNow()
+        return true
+    }
+
+    /**
      * Make the running daemon match config.conf immediately.
      *
      * A restart is required even when the daemon is already running: the daemon reads

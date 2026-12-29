@@ -13,8 +13,8 @@ import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.Slot
 
 /**
- * One choice for a menu shortcut or a pen gesture. Choices are grouped by intent - pen
- * tools, system actions, keys, apps - and the current choice is highlighted in place.
+ * One choice for a menu shortcut or a pen gesture. Choices are grouped by intent - S Pen
+ * tools, screen tools, system actions, keys, apps - and the current choice is highlighted.
  */
 @Composable
 fun ActionPicker(
@@ -30,7 +30,7 @@ fun ActionPicker(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            SectionCard(title = "Pen tools") {
+            SectionCard(title = "S Pen capture tools") {
                 NavRow(
                     title = "Smart select",
                     detail = "Capture an area with rectangle, oval or lasso — copy, save, share or pin it.",
@@ -54,6 +54,30 @@ fun ActionPicker(
                 )
             }
 
+            SectionCard(title = "Air Command hub") {
+                NavRow(
+                    title = "Air Command",
+                    detail = "Open the full-screen S Pen command centre with every tool one tap away.",
+                    icon = painterResource(R.drawable.ic_aircommand),
+                    selected = current.type == "aircommand",
+                    onClick = { onPick(Slot(type = "aircommand", label = "Air Command")) },
+                )
+                NavRow(
+                    title = "Magnifier",
+                    detail = "Capture the screen and zoom into it with the S Pen, 1x to 6x.",
+                    icon = painterResource(R.drawable.ic_magnifier),
+                    selected = current.type == "magnifier",
+                    onClick = { onPick(Slot(type = "magnifier", label = "Magnifier")) },
+                )
+                NavRow(
+                    title = "Opensung Sketch",
+                    detail = "Open a fresh pressure-sensitive canvas in the Opensung Sketch studio.",
+                    icon = painterResource(R.drawable.ic_brush),
+                    selected = current.type == "sketch",
+                    onClick = { onPick(Slot(type = "sketch", label = "Opensung Sketch")) },
+                )
+            }
+
             SectionCard(title = "Opensung Notes") {
                 NavRow(
                     title = "New note in Opensung Notes",
@@ -74,7 +98,7 @@ fun ActionPicker(
                 )
                 NavRow(
                     title = "Pen menu",
-                    detail = "Open or close the floating icon's menu.",
+                    detail = "Open or close the floating button's menu.",
                     icon = painterResource(R.drawable.ic_apps),
                     selected = current.type == "menu",
                     onClick = { onPick(Slot(type = "menu", label = "Pen menu")) },

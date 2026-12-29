@@ -28,8 +28,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -45,73 +45,86 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.brick.opensung.R
+import dev.brick.opensung.core.ButtonTheme
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
 import dev.brick.opensung.core.MenuLook
+import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.ThemeMode
 
-/** The four pages, in the order they appear in the navigation. */
+/** Every callback the manager pages can raise, gathered so pages stay easy to wire. */
+data class ManagerActions(
+    val onTogglePalmRejection: (Boolean) -> Unit,
+    val onToggleIcon: (Boolean) -> Unit,
+    val onToggleIdleHide: (Boolean) -> Unit,
+    val onToggleAutoOpen: (Boolean) -> Unit,
+    val onToggleSnap: (Boolean) -> Unit,
+    val onPosition: (Float, Float) -> Unit,
+    val onLayout: (MenuLayout) -> Unit,
+    val onMenuText: (Boolean) -> Unit,
+    val onAnimation: (MenuAnimation) -> Unit,
+    val onLook: (MenuLook) -> Unit,
+    val onButtonTheme: (ButtonTheme) -> Unit,
+    val onIconGlow: (Boolean) -> Unit,
+    val onIconSize: (Float) -> Unit,
+    val onMenuHaptic: (Boolean) -> Unit,
+    val onCloseOutside: (Boolean) -> Unit,
+    val onQuickNoteInNotes: (Boolean) -> Unit,
+    val onAppColorTheme: (Boolean) -> Unit,
+    val onSlotClick: (Int) -> Unit,
+    val onClearSlot: (Int) -> Unit,
+    val onRefresh: () -> Unit,
+    val onRequestOverlay: () -> Unit,
+    val onStartService: () -> Unit,
+    val onConfig: (String, String) -> Unit,
+    val onApplyConfig: (Map<String, String>) -> Unit,
+    val onOpenExceptions: () -> Unit,
+    val onReset: () -> Unit,
+    val onEditGesture: (Gesture) -> Unit,
+    val onOpenDrawTest: () -> Unit,
+    val onFixFingers: () -> Unit,
+    val onTheme: (ThemeMode) -> Unit,
+    val onShowTouches: (Boolean) -> Unit,
+    val onRunAction: (Slot) -> Unit,
+)
+
+/** The seven pages, in the order they appear in the navigation. */
 private enum class Tab(
     val title: String,
     val label: String,
     @DrawableRes val icon: Int,
 ) {
+    HOME("S Pen dashboard", "Home", R.drawable.ic_pen),
     PALM("Palm rejection", "Palm", R.drawable.ic_palm),
-    PEN("Pen", "Pen", R.drawable.ic_stylus),
-    MENU("Menu", "Menu", R.drawable.ic_apps),
-    SETTINGS("Settings", "Settings", R.drawable.ic_settings),
+    PEN("Pen button", "Pen", R.drawable.ic_stylus),
+    FEATURES("S Pen features", "Tools", R.drawable.ic_aircommand),
+    MENU("Pen menu", "Menu", R.drawable.ic_apps),
+    DRIVERS("S Pen drivers", "Drivers", R.drawable.ic_driver),
+    SETTINGS("Settings", "Setup", R.drawable.ic_settings),
 }
 
 /**
- * Adaptive Material 3 shell.
+ * Adaptive Material 3 Expressive shell.
  *
  * - Compact width: navigation bar at the bottom.
- * - Medium width: primary tabs under the top app bar.
+ * - Medium width: scrollable primary tabs under the top app bar.
  * - Large/tablet width: navigation rail, keeping the content column spacious and readable.
- *
- * All three share the same animated content and state. System warnings sit in one
- * consistent banner slot above the page, never as floating one-off cards.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManagerScreen(
     state: ManagerState,
-    onTogglePalmRejection: (Boolean) -> Unit,
-    onToggleIcon: (Boolean) -> Unit,
-    onToggleIdleHide: (Boolean) -> Unit,
-    onToggleAutoOpen: (Boolean) -> Unit,
-    onToggleSnap: (Boolean) -> Unit,
-    onPosition: (Float, Float) -> Unit,
-    onLayout: (MenuLayout) -> Unit,
-    onMenuText: (Boolean) -> Unit,
-    onAnimation: (MenuAnimation) -> Unit,
-    onLook: (MenuLook) -> Unit,
-    onIconSize: (Float) -> Unit,
-    onMenuHaptic: (Boolean) -> Unit,
-    onCloseOutside: (Boolean) -> Unit,
-    onQuickNoteInNotes: (Boolean) -> Unit,
-    onSlotClick: (Int) -> Unit,
-    onClearSlot: (Int) -> Unit,
-    onRefresh: () -> Unit,
-    onRequestOverlay: () -> Unit,
-    onStartService: () -> Unit,
-    onConfig: (String, String) -> Unit,
-    onOpenExceptions: () -> Unit,
-    onReset: () -> Unit,
-    onEditGesture: (Gesture) -> Unit,
-    onOpenDrawTest: () -> Unit,
-    onFixFingers: () -> Unit,
-    onTheme: (ThemeMode) -> Unit,
-    onShowTouches: (Boolean) -> Unit,
+    actions: ManagerActions,
 ) {
     var index by rememberSaveable { mutableStateOf(0) }
     val selected = Tab.entries[index]
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rail = maxWidth >= 840.dp
-        val tabs = maxWidth >= 600.dp && !rail
+        val rail = maxWidth >= 960.dp
+        val tabs = maxWidth >= 640.dp && !rail
 
         if (rail) {
             Row(Modifier.fillMaxSize()) {
@@ -120,11 +133,11 @@ fun ManagerScreen(
                     header = {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
+                            modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
                         ) {
                             IconBadge(
                                 icon = painterResource(R.drawable.ic_pen),
-                                size = 44,
+                                size = 48,
                                 container = MaterialTheme.colorScheme.primaryContainer,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -155,64 +168,19 @@ fun ManagerScreen(
                     }
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                AppScaffold(
-                    state = state,
-                    index = index,
-                    topBar = { AppTopBar(state, onRefresh) },
-                    bottomBar = null,
+                Scaffold(
                     modifier = Modifier.weight(1f),
-                    onRequestOverlay = onRequestOverlay,
-                    onStartService = onStartService,
-                    onRefresh = onRefresh,
-                ) { tab ->
-                    when (tab) {
-                        Tab.PALM -> PalmTab(
-                            state = state,
-                            onToggle = onTogglePalmRejection,
-                            onConfig = onConfig,
-                            onOpenExceptions = onOpenExceptions,
-                            onReset = onReset,
-                            onFixFingers = onFixFingers,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        Tab.PEN -> PenTab(
-                            prefs = state.prefs,
-                            state = state,
-                            onEditGesture = onEditGesture,
-                            onOpenDrawTest = onOpenDrawTest,
-                            onConfig = onConfig,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        Tab.MENU -> MenuTab(
-                            prefs = state.prefs,
-                            onSlotClick = onSlotClick,
-                            onClearSlot = onClearSlot,
-                            onToggleIcon = onToggleIcon,
-                            onToggleIdleHide = onToggleIdleHide,
-                            onToggleAutoOpen = onToggleAutoOpen,
-                            onToggleSnap = onToggleSnap,
-                            onPosition = onPosition,
-                            onLayout = onLayout,
-                            onMenuText = onMenuText,
-                            onAnimation = onAnimation,
-                            onLook = onLook,
-                            onIconSize = onIconSize,
-                            onMenuHaptic = onMenuHaptic,
-                            onCloseOutside = onCloseOutside,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        Tab.SETTINGS -> SettingsTab(
-                            state = state,
-                            onTheme = onTheme,
-                            onShowTouches = onShowTouches,
-                            onConfig = onConfig,
-                            onQuickNoteInNotes = onQuickNoteInNotes,
-                            onRefresh = onRefresh,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                    containerColor = MaterialTheme.colorScheme.background,
+                    topBar = { AppTopBar(state, actions.onRefresh) },
+                ) { padding ->
+                    Column(
+                        Modifier
+                            .padding(padding)
+                            .consumeWindowInsets(padding)
+                            .fillMaxSize()
+                    ) {
+                        WarningBanners(state, actions)
+                        PageHost(tab = Tab.entries[index], state = state, actions = actions)
                     }
                 }
             }
@@ -221,11 +189,12 @@ fun ManagerScreen(
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
                     Column {
-                        AppTopBar(state, onRefresh)
+                        AppTopBar(state, actions.onRefresh)
                         if (tabs) {
-                            PrimaryTabRow(
+                            ScrollableTabRow(
                                 selectedTabIndex = index,
                                 containerColor = MaterialTheme.colorScheme.background,
+                                edgePadding = 8.dp,
                             ) {
                                 Tab.entries.forEachIndexed { i, tab ->
                                     Tab(
@@ -243,7 +212,10 @@ fun ManagerScreen(
                 },
                 bottomBar = {
                     if (!tabs) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 0.dp,
+                        ) {
                             Tab.entries.forEachIndexed { i, tab ->
                                 NavigationBarItem(
                                     selected = index == i,
@@ -251,7 +223,10 @@ fun ManagerScreen(
                                     icon = {
                                         Icon(painterResource(tab.icon), contentDescription = tab.title)
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(tab.label, fontSize = 10.sp, maxLines = 1)
+                                    },
+                                    alwaysShowLabel = index == i,
                                 )
                             }
                         }
@@ -264,73 +239,10 @@ fun ManagerScreen(
                         .consumeWindowInsets(padding)
                         .fillMaxSize()
                 ) {
-                    WarningBanners(state, onRequestOverlay, onStartService, onRefresh)
-                    PageHost(
-                        tab = selected,
-                        state = state,
-                        onTogglePalmRejection = onTogglePalmRejection,
-                        onToggleIcon = onToggleIcon,
-                        onToggleIdleHide = onToggleIdleHide,
-                        onToggleAutoOpen = onToggleAutoOpen,
-                        onToggleSnap = onToggleSnap,
-                        onPosition = onPosition,
-                        onLayout = onLayout,
-                        onMenuText = onMenuText,
-                        onAnimation = onAnimation,
-                        onLook = onLook,
-                        onIconSize = onIconSize,
-                        onMenuHaptic = onMenuHaptic,
-                        onCloseOutside = onCloseOutside,
-                        onQuickNoteInNotes = onQuickNoteInNotes,
-                        onSlotClick = onSlotClick,
-                        onClearSlot = onClearSlot,
-                        onConfig = onConfig,
-                        onOpenExceptions = onOpenExceptions,
-                        onReset = onReset,
-                        onEditGesture = onEditGesture,
-                        onOpenDrawTest = onOpenDrawTest,
-                        onFixFingers = onFixFingers,
-                        onTheme = onTheme,
-                        onShowTouches = onShowTouches,
-                        onRefresh = onRefresh,
-                    )
+                    WarningBanners(state, actions)
+                    PageHost(tab = selected, state = state, actions = actions)
                 }
             }
-        }
-    }
-}
-
-/** Shared scaffold body used inside the tablet navigation rail. */
-@Composable
-private fun AppScaffold(
-    state: ManagerState,
-    index: Int,
-    topBar: @Composable () -> Unit,
-    bottomBar: (@Composable () -> Unit)?,
-    modifier: Modifier = Modifier,
-    onRequestOverlay: () -> Unit,
-    onStartService: () -> Unit,
-    onRefresh: () -> Unit,
-    content: @Composable (Tab) -> Unit,
-) {
-    Scaffold(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = topBar,
-        bottomBar = { bottomBar?.invoke() },
-    ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .fillMaxSize()
-        ) {
-            WarningBanners(state, onRequestOverlay, onStartService, onRefresh)
-            PageHost(
-                tab = Tab.entries[index],
-                state = state,
-                content = content,
-            )
         }
     }
 }
@@ -340,7 +252,7 @@ private fun AppScaffold(
 private fun ColumnScope.PageHost(
     tab: Tab,
     state: ManagerState,
-    content: @Composable (Tab) -> Unit,
+    actions: ManagerActions,
 ) {
     AnimatedContent(
         targetState = tab,
@@ -351,103 +263,102 @@ private fun ColumnScope.PageHost(
             val forward = targetState.ordinal > initialState.ordinal
             val distance = if (forward) 1 else -1
             (
-                fadeIn(tween(220)) +
-                    slideInHorizontally(tween(260)) { it / 12 * distance }
+                fadeIn(tween(240)) +
+                    slideInHorizontally(tween(300)) { it / 10 * distance }
                 ).togetherWith(
-                fadeOut(tween(130)) +
-                    slideOutHorizontally(tween(200)) { -it / 16 * distance }
+                fadeOut(tween(140)) +
+                    slideOutHorizontally(tween(220)) { -it / 14 * distance }
             )
         },
         label = "page",
     ) { current ->
-        content(current)
+        TabPage(current, state, actions)
     }
 }
 
-/**
- * Compact-width page host with all callbacks. Kept separate so the rail branch can pass
- * the same computed page to the shared scaffold without duplicating call sites.
- */
 @Composable
-private fun ColumnScope.PageHost(
-    tab: Tab,
-    state: ManagerState,
-    onTogglePalmRejection: (Boolean) -> Unit,
-    onToggleIcon: (Boolean) -> Unit,
-    onToggleIdleHide: (Boolean) -> Unit,
-    onToggleAutoOpen: (Boolean) -> Unit,
-    onToggleSnap: (Boolean) -> Unit,
-    onPosition: (Float, Float) -> Unit,
-    onLayout: (MenuLayout) -> Unit,
-    onMenuText: (Boolean) -> Unit,
-    onAnimation: (MenuAnimation) -> Unit,
-    onLook: (MenuLook) -> Unit,
-    onIconSize: (Float) -> Unit,
-    onMenuHaptic: (Boolean) -> Unit,
-    onCloseOutside: (Boolean) -> Unit,
-    onQuickNoteInNotes: (Boolean) -> Unit,
-    onSlotClick: (Int) -> Unit,
-    onClearSlot: (Int) -> Unit,
-    onConfig: (String, String) -> Unit,
-    onOpenExceptions: () -> Unit,
-    onReset: () -> Unit,
-    onEditGesture: (Gesture) -> Unit,
-    onOpenDrawTest: () -> Unit,
-    onFixFingers: () -> Unit,
-    onTheme: (ThemeMode) -> Unit,
-    onShowTouches: (Boolean) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    PageHost(tab, state) { current ->
-        when (current) {
-            Tab.PALM -> PalmTab(
-                state = state,
-                onToggle = onTogglePalmRejection,
-                onConfig = onConfig,
-                onOpenExceptions = onOpenExceptions,
-                onReset = onReset,
-                onFixFingers = onFixFingers,
-                modifier = Modifier.fillMaxSize(),
-            )
+private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
+    when (tab) {
+        Tab.HOME -> HomeTab(
+            state = state,
+            onTogglePalm = actions.onTogglePalmRejection,
+            onToggleIcon = actions.onToggleIcon,
+            onToggleAutoOpen = actions.onToggleAutoOpen,
+            onRunAction = actions.onRunAction,
+            onOpenDrawTest = actions.onOpenDrawTest,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-            Tab.PEN -> PenTab(
-                prefs = state.prefs,
-                state = state,
-                onEditGesture = onEditGesture,
-                onOpenDrawTest = onOpenDrawTest,
-                onConfig = onConfig,
-                modifier = Modifier.fillMaxSize(),
-            )
+        Tab.PALM -> PalmTab(
+            state = state,
+            onToggle = actions.onTogglePalmRejection,
+            onConfig = actions.onConfig,
+            onOpenExceptions = actions.onOpenExceptions,
+            onReset = actions.onReset,
+            onFixFingers = actions.onFixFingers,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-            Tab.MENU -> MenuTab(
-                prefs = state.prefs,
-                onSlotClick = onSlotClick,
-                onClearSlot = onClearSlot,
-                onToggleIcon = onToggleIcon,
-                onToggleIdleHide = onToggleIdleHide,
-                onToggleAutoOpen = onToggleAutoOpen,
-                onToggleSnap = onToggleSnap,
-                onPosition = onPosition,
-                onLayout = onLayout,
-                onMenuText = onMenuText,
-                onAnimation = onAnimation,
-                onLook = onLook,
-                onIconSize = onIconSize,
-                onMenuHaptic = onMenuHaptic,
-                onCloseOutside = onCloseOutside,
-                modifier = Modifier.fillMaxSize(),
-            )
+        Tab.PEN -> PenTab(
+            prefs = state.prefs,
+            state = state,
+            onEditGesture = actions.onEditGesture,
+            onOpenDrawTest = actions.onOpenDrawTest,
+            onConfig = actions.onConfig,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-            Tab.SETTINGS -> SettingsTab(
-                state = state,
-                onTheme = onTheme,
-                onShowTouches = onShowTouches,
-                onConfig = onConfig,
-                onQuickNoteInNotes = onQuickNoteInNotes,
-                onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        Tab.FEATURES -> FeaturesTab(
+            state = state,
+            onRunAction = actions.onRunAction,
+            onOpenDrawTest = actions.onOpenDrawTest,
+            onEditGesture = actions.onEditGesture,
+            onQuickNoteInNotes = actions.onQuickNoteInNotes,
+            onToggleAutoOpen = actions.onToggleAutoOpen,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Tab.MENU -> MenuTab(
+            prefs = state.prefs,
+            onSlotClick = actions.onSlotClick,
+            onClearSlot = actions.onClearSlot,
+            onToggleIcon = actions.onToggleIcon,
+            onToggleIdleHide = actions.onToggleIdleHide,
+            onToggleAutoOpen = actions.onToggleAutoOpen,
+            onToggleSnap = actions.onToggleSnap,
+            onPosition = actions.onPosition,
+            onLayout = actions.onLayout,
+            onMenuText = actions.onMenuText,
+            onAnimation = actions.onAnimation,
+            onLook = actions.onLook,
+            onButtonTheme = actions.onButtonTheme,
+            onIconGlow = actions.onIconGlow,
+            onIconSize = actions.onIconSize,
+            onMenuHaptic = actions.onMenuHaptic,
+            onCloseOutside = actions.onCloseOutside,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Tab.DRIVERS -> DriversTab(
+            state = state,
+            onConfig = actions.onConfig,
+            onApplyConfig = actions.onApplyConfig,
+            onReset = actions.onReset,
+            onFixFingers = actions.onFixFingers,
+            onRefresh = actions.onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Tab.SETTINGS -> SettingsTab(
+            state = state,
+            onTheme = actions.onTheme,
+            onShowTouches = actions.onShowTouches,
+            onConfig = actions.onConfig,
+            onQuickNoteInNotes = actions.onQuickNoteInNotes,
+            onAppColorTheme = actions.onAppColorTheme,
+            onRefresh = actions.onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -459,7 +370,7 @@ private fun AppTopBar(state: ManagerState, onRefresh: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(
                     icon = painterResource(R.drawable.ic_pen),
-                    size = 34,
+                    size = 36,
                     container = MaterialTheme.colorScheme.primaryContainer,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -468,7 +379,7 @@ private fun AppTopBar(state: ManagerState, onRefresh: () -> Unit) {
                     Text(
                         text = "Opensung",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = state.palmSummary(),
@@ -516,32 +427,30 @@ private fun AppTopBar(state: ManagerState, onRefresh: () -> Unit) {
 @Composable
 private fun WarningBanners(
     state: ManagerState,
-    onRequestOverlay: () -> Unit,
-    onStartService: () -> Unit,
-    onRefresh: () -> Unit,
+    actions: ManagerActions,
 ) {
     when {
         !state.canDraw -> StatusBanner(
             title = "Overlay permission missing",
-            detail = "Tap to grant it, then the pen icon and menu can appear",
+            detail = "Tap to grant it, then the pen button and menu can appear",
             icon = painterResource(R.drawable.ic_pen),
-            onClick = onRequestOverlay,
+            onClick = actions.onRequestOverlay,
         )
 
         state.rootState == RootState.Denied -> StatusBanner(
             title = "Root access needed",
             detail = "Tap to ask the superuser manager once, then retry",
             icon = painterResource(R.drawable.ic_settings),
-            onClick = onRefresh,
+            onClick = actions.onRefresh,
         )
 
         !state.serviceRunning -> StatusBanner(
             title = "Pen menu service is not running",
-            detail = "Tap to start it; palm rejection still works without the icon",
+            detail = "Tap to start it; palm rejection still works without the button",
             icon = painterResource(R.drawable.ic_stylus),
             accent = MaterialTheme.colorScheme.tertiaryContainer,
             onAccent = MaterialTheme.colorScheme.onTertiaryContainer,
-            onClick = onStartService,
+            onClick = actions.onStartService,
         )
     }
 }

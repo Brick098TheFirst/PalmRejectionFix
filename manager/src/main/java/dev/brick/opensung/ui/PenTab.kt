@@ -38,7 +38,8 @@ fun PenTab(
     onConfig: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val swipesOn = state.config["pen_swipes"]?.let { it != "0" } ?: true
+    val config = state.config
+    val swipesOn = config["pen_swipes"]?.let { it != "0" } ?: true
     val secondary = (0 until 4).map { Gesture.entries[it] }
     val swipes = (4 until Gesture.entries.size).map { Gesture.entries[it] }
 
@@ -134,6 +135,44 @@ fun PenTab(
             }
         }
 
+        // --- gesture tuning --------------------------------------------------
+        SectionCard(title = "Gesture tuning") {
+            val tapIndex = TAP_OPTIONS.indexOfFirst { it.value == config["tap_ms"] }.coerceAtLeast(1)
+            val holdIndex = HOLD_OPTIONS.indexOfFirst { it.value == config["hold_ms"] }.coerceAtLeast(1)
+            val gapIndex = GAP_OPTIONS.indexOfFirst { it.value == config["multi_gap_ms"] }.coerceAtLeast(1)
+            val swipeIndex = SWIPE_OPTIONS.indexOfFirst { it.value == config["swipe_distance_pct"] }.coerceAtLeast(1)
+
+            SectionTitle("Tap length")
+            SegmentedOptions(
+                options = TAP_OPTIONS.map { it.title },
+                selectedIndex = tapIndex,
+                onSelect = { onConfig("tap_ms", TAP_OPTIONS[it].value) },
+            )
+            Spacer(Modifier.height(4.dp))
+            SectionTitle("Hold time")
+            SegmentedOptions(
+                options = HOLD_OPTIONS.map { it.title },
+                selectedIndex = holdIndex,
+                onSelect = { onConfig("hold_ms", HOLD_OPTIONS[it].value) },
+            )
+            Spacer(Modifier.height(4.dp))
+            SectionTitle("Multi-tap gap")
+            SegmentedOptions(
+                options = GAP_OPTIONS.map { it.title },
+                selectedIndex = gapIndex,
+                onSelect = { onConfig("multi_gap_ms", GAP_OPTIONS[it].value) },
+            )
+            Spacer(Modifier.height(4.dp))
+            SectionTitle("Swipe distance")
+            SegmentedOptions(
+                options = SWIPE_OPTIONS.map { it.title },
+                selectedIndex = swipeIndex,
+                onSelect = { onConfig("swipe_distance_pct", SWIPE_OPTIONS[it].value) },
+            )
+            Spacer(Modifier.height(6.dp))
+            Note("The daemon restarts once after a change. Shorter swipes react sooner; longer swipes are harder to trigger by accident while writing.")
+        }
+
         // --- test ------------------------------------------------------------
         SectionCard(title = "Verify it works") {
             NavRow(
@@ -154,6 +193,9 @@ fun actionIcon(action: dev.brick.opensung.core.Slot): Int = when (action.type) {
     "note", "notes" -> R.drawable.ic_pen
     "menu" -> R.drawable.ic_apps
     "palm" -> R.drawable.ic_palm
+    "magnifier" -> R.drawable.ic_magnifier
+    "aircommand" -> R.drawable.ic_aircommand
+    "sketch" -> R.drawable.ic_brush
     else -> R.drawable.ic_stylus
 }
 
@@ -167,5 +209,32 @@ fun actionTitle(action: dev.brick.opensung.core.Slot): String = when (action.typ
     "key" -> dev.brick.opensung.core.PenButton.keyTitle(action.value)
     "menu" -> "Pen menu"
     "palm" -> "Palm rejection"
+    "magnifier" -> "Magnifier"
+    "aircommand" -> "Air Command"
+    "sketch" -> "Opensung Sketch"
     else -> "Nothing"
 }
+
+internal val TAP_OPTIONS = listOf(
+    ConfigOption("Fast", "180", "180 ms: quick taps register as taps even when brief."),
+    ConfigOption("Normal", "250", "250 ms: the default balance for side-button taps."),
+    ConfigOption("Relaxed", "400", "400 ms: a slower press still counts as a tap."),
+)
+
+internal val HOLD_OPTIONS = listOf(
+    ConfigOption("Short", "450", "450 ms hold: reacts quickly to a long press."),
+    ConfigOption("Normal", "600", "600 ms hold: the default long-press delay."),
+    ConfigOption("Long", "900", "900 ms hold: harder to trigger while gripping the pen."),
+)
+
+internal val GAP_OPTIONS = listOf(
+    ConfigOption("Tight", "250", "250 ms: double and triple taps must be quick."),
+    ConfigOption("Normal", "350", "350 ms: the default gap between taps."),
+    ConfigOption("Wide", "500", "500 ms: forgiving double and triple taps."),
+)
+
+internal val SWIPE_OPTIONS = listOf(
+    ConfigOption("Short", "4", "4% of the digitiser: a small flick fires the action."),
+    ConfigOption("Normal", "7", "7% of the digitiser: the default swipe distance."),
+    ConfigOption("Wide", "12", "12% of the digitiser: needs a deliberate swipe."),
+)

@@ -20,7 +20,10 @@ import dev.brick.opensung.core.Cursor
 import dev.brick.opensung.core.Daemon
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
+import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.OpensungNotes
+import dev.brick.opensung.core.OpensungSketch
+import dev.brick.opensung.capture.CaptureWorkspace
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.ScreenshotA11yService
@@ -31,6 +34,7 @@ import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
 import dev.brick.opensung.ui.DrawTestScreen
 import dev.brick.opensung.ui.ExceptionsScreen
+import dev.brick.opensung.ui.ManagerActions
 import dev.brick.opensung.ui.ManagerScreen
 import dev.brick.opensung.ui.ManagerState
 import dev.brick.opensung.ui.OpensungTheme
@@ -67,38 +71,48 @@ class MainActivity : ComponentActivity() {
         // SYSTEM_ALERT_WINDOW / START_FOREGROUND / GET_USAGE_STATS through appops as
         // root. The overlay button only exists for an APK sideloaded by hand.
         setContent {
-            OpensungTheme(mode = state.prefs.themeMode) {
+            OpensungTheme(
+                mode = state.prefs.themeMode,
+                palette = state.prefs.menuLook.takeIf { state.prefs.appColorTheme },
+            ) {
                 ManagerScreen(
                     state = state,
-                    onTogglePalmRejection = ::setPalmRejection,
-                    onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
-                    onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
-                    onToggleAutoOpen = { on -> savePrefs(state.prefs.copy(autoOpenMenu = on)) },
-                    onToggleSnap = { on -> savePrefs(state.prefs.copy(iconSnapEdges = on)) },
-                    onPosition = { x, y ->
-                        savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
-                    },
-                    onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
-                    onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
-                    onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
-                    onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
-                    onIconSize = { size -> savePrefs(state.prefs.copy(iconSizeDp = size)) },
-                    onMenuHaptic = { on -> savePrefs(state.prefs.copy(menuHaptic = on)) },
-                    onCloseOutside = { on -> savePrefs(state.prefs.copy(menuCloseOutside = on)) },
-                    onQuickNoteInNotes = { on -> savePrefs(state.prefs.copy(quickNoteInNotes = on)) },
-                    onSlotClick = ::openPicker,
-                    onClearSlot = ::clearSlot,
-                    onRefresh = { Root.retry(); refresh() },
-                    onRequestOverlay = ::requestOverlay,
-                    onStartService = { startHoverService() },
-                    onConfig = ::setConfig,
-                    onOpenExceptions = { screen = Screen.Exceptions },
-                    onReset = ::resetConfig,
-                    onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
-                    onOpenDrawTest = { screen = Screen.DrawTest },
-                    onFixFingers = ::fixFingers,
-                    onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
-                    onShowTouches = ::setShowTouches,
+                    actions = ManagerActions(
+                        onTogglePalmRejection = ::setPalmRejection,
+                        onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
+                        onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
+                        onToggleAutoOpen = { on -> savePrefs(state.prefs.copy(autoOpenMenu = on)) },
+                        onToggleSnap = { on -> savePrefs(state.prefs.copy(iconSnapEdges = on)) },
+                        onPosition = { x, y ->
+                            savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
+                        },
+                        onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
+                        onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
+                        onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
+                        onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
+                        onButtonTheme = { theme -> savePrefs(state.prefs.copy(buttonTheme = theme)) },
+                        onIconGlow = { on -> savePrefs(state.prefs.copy(iconGlow = on)) },
+                        onIconSize = { size -> savePrefs(state.prefs.copy(iconSizeDp = size)) },
+                        onMenuHaptic = { on -> savePrefs(state.prefs.copy(menuHaptic = on)) },
+                        onCloseOutside = { on -> savePrefs(state.prefs.copy(menuCloseOutside = on)) },
+                        onQuickNoteInNotes = { on -> savePrefs(state.prefs.copy(quickNoteInNotes = on)) },
+                        onAppColorTheme = { on -> savePrefs(state.prefs.copy(appColorTheme = on)) },
+                        onSlotClick = ::openPicker,
+                        onClearSlot = ::clearSlot,
+                        onRefresh = { Root.retry(); refresh() },
+                        onRequestOverlay = ::requestOverlay,
+                        onStartService = { startHoverService() },
+                        onConfig = ::setConfig,
+                        onApplyConfig = ::applyConfig,
+                        onOpenExceptions = { screen = Screen.Exceptions },
+                        onReset = ::resetConfig,
+                        onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
+                        onOpenDrawTest = { screen = Screen.DrawTest },
+                        onFixFingers = ::fixFingers,
+                        onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
+                        onShowTouches = ::setShowTouches,
+                        onRunAction = ::runAction,
+                    ),
                 )
 
                 when (val current = screen) {
@@ -228,6 +242,7 @@ class MainActivity : ComponentActivity() {
                     appVersion = BuildConfig.VERSION_NAME,
                     screenshotService = screenshotService(),
                     notesInstalled = OpensungNotes.isInstalled(this@MainActivity),
+                    sketchInstalled = OpensungSketch.isInstalled(this@MainActivity),
                 )
             }
             state = fresh
@@ -251,6 +266,37 @@ class MainActivity : ComponentActivity() {
             }
             if (!ok) toast("Could not write config.conf")
             refresh()
+        }
+    }
+
+    /** Apply a whole profile in one config write and one daemon restart. */
+    private fun applyConfig(values: Map<String, String>) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                ModuleConfig.setValues(values, cacheDir)
+            }
+            if (!ok) toast("Could not write config.conf")
+            refresh()
+        }
+    }
+
+    /** Run an Air Command tool from the Home or Features tiles. */
+    private fun runAction(slot: Slot) {
+        when (slot.type) {
+            "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
+            "menu" -> HoverService.toggleMenuFrom(this)
+            "app", "sketch", "magnifier", "aircommand" -> {
+                val message = PenButton.performSlot(this, slot)
+                if (message != null) toast(message)
+            }
+
+            else -> lifecycleScope.launch {
+                val message = withContext(Dispatchers.IO) {
+                    PenButton.performSlot(this@MainActivity, slot)
+                }
+                if (message != null) toast(message)
+                refresh()
+            }
         }
     }
 

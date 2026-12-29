@@ -141,6 +141,13 @@ class HoverService : Service() {
 
             ACTION_RELOAD -> applyPrefs()
 
+            ACTION_TOGGLE_MENU -> {
+                suspended = false
+                lastActivity = System.currentTimeMillis()
+                if (!overlay.iconVisible) overlay.showIcon()
+                toggleMenu()
+            }
+
             ACTION_PIN -> {
                 intent.getStringExtra(EXTRA_PATH)?.let { path ->
                     overlay.pinImage(path)
@@ -259,6 +266,11 @@ class HoverService : Service() {
             ACTION_PALM -> thread(name = "palm") {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) handler.post { toast(message) }
+            }
+
+            "magnifier", "aircommand", "sketch" -> {
+                val message = PenButton.performSlot(this, slot)
+                if (message != null) toast(message)
             }
         }
     }
@@ -425,6 +437,7 @@ class HoverService : Service() {
         /** A finger touched the screen: hide the pen-only windows at once. */
         const val ACTION_FINGER = "dev.brick.opensung.action.FINGER"
         const val ACTION_PIN = "dev.brick.opensung.action.PIN"
+        const val ACTION_TOGGLE_MENU = "dev.brick.opensung.action.TOGGLE_MENU"
         const val EXTRA_NEAR = "near"
         const val EXTRA_GESTURE = "gesture"
         const val EXTRA_PATH = "path"
@@ -479,6 +492,16 @@ class HoverService : Service() {
             } catch (t: Throwable) {
                 // refused, or the service died between the check and the call: nothing
                 // on screen to hide
+            }
+        }
+
+        /** Open or close the floating menu from another Opensung screen (Air Command). */
+        fun toggleMenuFrom(context: Context) {
+            try {
+                context.startService(
+                    Intent(context, HoverService::class.java).setAction(ACTION_TOGGLE_MENU)
+                )
+            } catch (t: Throwable) {
             }
         }
 

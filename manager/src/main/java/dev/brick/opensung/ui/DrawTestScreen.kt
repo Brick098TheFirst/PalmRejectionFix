@@ -43,6 +43,11 @@ data class DrawStats(
      * finger event should not exist. Anything else is palm rejection leaking.
      */
     val leaks: Int = 0,
+    /** Latest pressure as a 0..1 fraction, and the peak seen in this session. */
+    val pressure: Float = 0f,
+    val peakPressure: Float = 0f,
+    /** Latest pen tilt in degrees (0 when the digitiser does not report it). */
+    val tilt: Float = 0f,
 )
 
 /**
@@ -109,6 +114,14 @@ fun DrawTestScreen(onBack: () -> Unit) {
                     else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                MetricCard("Pressure", "${(stats.pressure * 100).toInt()}%", Modifier.weight(1f))
+                MetricCard("Peak", "${(stats.peakPressure * 100).toInt()}%", Modifier.weight(1f))
+                MetricCard("Tilt", "${stats.tilt.toInt()}°", Modifier.weight(1f))
             }
             Note(
                 if (!running) {
@@ -223,7 +236,13 @@ class DrawPad(context: Context) : View(context) {
                 if (stylus) {
                     currentWidth = 1.5f + event.pressure.coerceIn(0f, 1f) * 7f
                     current = Path().apply { moveTo(event.x, event.y) }
-                    counted = counted.copy(pen = counted.pen + 1)
+                    val pressure = event.pressure.coerceIn(0f, 1f)
+                    counted = counted.copy(
+                        pen = counted.pen + 1,
+                        pressure = pressure,
+                        peakPressure = maxOf(counted.peakPressure, pressure),
+                        tilt = event.orientation * 180f / Math.PI.toFloat(),
+                    )
                 } else {
                     fingerDown(event.x, event.y)
                 }
@@ -239,6 +258,13 @@ class DrawPad(context: Context) : View(context) {
                         path.lineTo(event.getHistoricalX(0, i), event.getHistoricalY(0, i))
                     }
                     path.lineTo(event.x, event.y)
+                    val pressure = event.pressure.coerceIn(0f, 1f)
+                    counted = counted.copy(
+                        pressure = pressure,
+                        peakPressure = maxOf(counted.peakPressure, pressure),
+                        tilt = event.orientation * 180f / Math.PI.toFloat(),
+                    )
+                    report()
                     invalidate()
                 }
             }

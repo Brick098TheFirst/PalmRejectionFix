@@ -77,12 +77,27 @@ enum class MenuLayout(val key: String, val title: String) {
 /** What the menu and the icon do when they appear. */
 enum class MenuAnimation(val key: String, val title: String, val detail: String) {
     SCALE("scale", "Scale", "Grows out of the icon-facing edge with a spring; rows cascade in."),
-    FADE("fade", "Fade", "A calm, staggered fade. The quietest of the four."),
+    FADE("fade", "Fade", "A calm, staggered fade. The quietest of the classics."),
     SLIDE("slide", "Slide", "Slides out from the icon; ring bubbles travel outward with it."),
     DROP("drop", "Drop", "Drops into place with a soft overshoot, both card and ring."),
     POP("pop", "Pop", "Punches out of the icon with an elastic overshoot and a little bounce."),
     SPIN("spin", "Spin", "Twirls open while scaling up; bubbles orbit into their places."),
     FLIP("flip", "Flip", "Turns over on its vertical axis like a card being revealed."),
+    BOUNCE("bounce", "Bounce", "Squashes in from above and rebounds like a rubber button."),
+    ZOOM("zoom", "Zoom", "Snaps in from a larger size with a crisp, fast settle."),
+    SPIRAL("spiral", "Spiral", "Unwinds from a quarter turn while growing out of the icon."),
+    SWING("swing", "Swing", "Swings in on a pivot beside the icon like a hanging sign."),
+    UNFOLD("unfold", "Unfold", "Unrolls horizontally from the icon-facing edge."),
+    MIST("mist", "Mist", "Drifts in from a slightly larger, transparent veil."),
+    TYPEWRITER("typewriter", "Typewriter", "Rows appear one after another from the first entry."),
+    CASCADE("cascade", "Cascade", "Entries tumble down into place with a long stagger."),
+    ORBIT("orbit", "Orbit", "Bubbles circle into place before locking to the ring."),
+    ELASTIC("elastic", "Elastic", "Leaps from a tiny seed with a deep, playful overshoot."),
+    FLY("fly", "Fly", "Flies in from off the icon side with a touch of spin."),
+    JELLY("jelly", "Jelly", "Wobbles on both axes and settles with a soft jiggle."),
+    FOLD("fold", "Fold", "Opens like a folded card, vertically from the centre."),
+    SHATTER("shatter", "Shatter", "Each entry pops in from its own direction with a twist."),
+    RIPPLE("ripple", "Ripple", "A slow, watery ripple expands from the icon outward."),
     ;
 
     companion object {
@@ -90,25 +105,76 @@ enum class MenuAnimation(val key: String, val title: String, val detail: String)
     }
 }
 
-/** What the menu is made of: the plate colour and the glyph colour. */
-enum class MenuLook(val key: String, val title: String) {
-    /** dark translucent plate, white glyphs - the default, works over anything */
-    DARK("dark", "Dark"),
+/** What the floating pen button is made of. */
+enum class ButtonTheme(
+    val key: String,
+    val title: String,
+    /** main disc colour, ARGB */
+    val base: Long,
+    /** gradient / rim colour, ARGB */
+    val edge: Long,
+    /** pen glyph colour, ARGB */
+    val glyph: Long,
+    /** glow / halo colour, ARGB */
+    val accent: Long,
+    /** draw an outer halo while the menu is open */
+    val halo: Boolean = false,
+) {
+    CLASSIC("classic", "Classic", 0xFF1E1E26, 0xFF525260, 0xFFFFFFFF, 0xFFFFFFFF),
+    GLASS("glass", "Glass", 0xE6F4F7FA, 0xFF93A4B8, 0xFF0B1E2D, 0xFFFFFFFF),
+    AMOLED("amoled", "AMOLED", 0xFF000000, 0xFF343434, 0xFFFFFFFF, 0xFFFFFFFF),
+    NEON("neon", "Neon", 0xFF0B0B12, 0xFF00F5D4, 0xFFFFFFFF, 0xFF00F5D4, halo = true),
+    ONEUI("oneui", "One UI", 0xFF1B4DFF, 0xFF7B9BFF, 0xFFFFFFFF, 0xFF9EC5FF, halo = true),
+    AURORA("aurora", "Aurora", 0xFF0F766E, 0xFF7C3AED, 0xFFFFFFFF, 0xFF5EEAD4, halo = true),
+    SUNSET("sunset", "Sunset", 0xFFFF7A45, 0xFFD9376E, 0xFFFFFFFF, 0xFFFFD166, halo = true),
+    OCEAN("ocean", "Ocean", 0xFF0B4F8A, 0xFF00B4D8, 0xFFFFFFFF, 0xFF90E0EF),
+    FOREST("forest", "Forest", 0xFF1B5E20, 0xFF66BB6A, 0xFFFFFFFF, 0xFFB9F6CA),
+    CANDY("candy", "Candy", 0xFFFF5FA2, 0xFFFFC1E3, 0xFFFFFFFF, 0xFFFFF0F6),
+    GOLD("gold", "Gold", 0xFFD4A017, 0xFFFFE08A, 0xFF2A1D00, 0xFFFFF3C4, halo = true),
+    SILVER("silver", "Silver", 0xFFCBD5E1, 0xFFFFFFFF, 0xFF1E293B, 0xFFF8FAFC),
+    PAPER("paper", "Paper", 0xFFF7F1E2, 0xFFE2D6BC, 0xFF3A2B1C, 0xFF8D6E63),
+    INK("ink", "Ink", 0xFFFFFFFF, 0xFF111111, 0xFF111111, 0xFF000000),
+    LAVENDER("lavender", "Lavender", 0xFF7C5CFF, 0xFFC4B5FD, 0xFFFFFFFF, 0xFFEDE9FE, halo = true),
+    CHERRY("cherry", "Cherry", 0xFFC62828, 0xFFFF6B6B, 0xFFFFFFFF, 0xFFFFCDD2, halo = true),
+    ;
 
-    /** light plate, dark glyphs - for a bright page */
-    LIGHT("light", "Light"),
+    companion object {
+        fun from(key: String?): ButtonTheme = entries.firstOrNull { it.key == key } ?: CLASSIC
+    }
+}
 
-    /** almost see-through dark plate, frosted */
-    GLASS("glass", "Glass"),
+/** What the menu is made of: the plate colour, the glyph colour and an accent. */
+enum class MenuLook(
+    val key: String,
+    val title: String,
+    val plate: Long,
+    val glyph: Long,
+    val accent: Long,
+    val dark: Boolean,
+) {
+    DARK("dark", "Dark", 0xF228262C, 0xFFFFFFFF, 0xFFB4C5FF, true),
+    LIGHT("light", "Light", 0xF8F9F8FC, 0xFF201E26, 0xFF3F51B5, false),
+    GLASS("glass", "Glass", 0x96121216, 0xFFFFFFFF, 0xFFBCE8FF, true),
+    AMOLED("amoled", "Black", 0xFF040406, 0xFFFFFFFF, 0xFFFFFFFF, true),
+    OCEAN("ocean", "Ocean", 0xF00C2E48, 0xFFC4F1FF, 0xFF64D2FF, true),
+    PAPER("paper", "Paper", 0xF8F7F1E2, 0xFF3A2B1C, 0xFF8D6E63, false),
 
-    /** pure black plate, crisp white glyphs: no glow on OLED and blends into dark apps */
-    AMOLED("amoled", "Black"),
-
-    /** deep ocean-blue plate with pale cyan glyphs */
-    OCEAN("ocean", "Ocean"),
-
-    /** warm paper-cream plate with dark brown glyphs */
-    PAPER("paper", "Paper"),
+    // 15 colour themes added with the S Pen Manager upgrade.
+    MIDNIGHT("midnight", "Midnight", 0xF00D1329, 0xFFE0E7FF, 0xFF8EA2FF, true),
+    FOREST("forest", "Forest", 0xF00F2418, 0xFFD9FBE5, 0xFF6EE7A8, true),
+    SUNSET("sunset", "Sunset", 0xF02A1024, 0xFFFFE8D6, 0xFFFF9E64, true),
+    ROSE("rose", "Rose", 0xF82B1622, 0xFFFFE4EF, 0xFFFF7EB6, true),
+    LAVENDER("lavender", "Lavender", 0xF01E1636, 0xFFF0E9FF, 0xFFB79CFF, true),
+    GOLD("gold", "Gold", 0xF0181408, 0xFFFFE7A3, 0xFFFFC94D, true),
+    MINT("mint", "Mint", 0xF00E2A28, 0xFFDDFBF6, 0xFF5EEAD4, true),
+    COFFEE("coffee", "Coffee", 0xF02A1C14, 0xFFF6E7D8, 0xFFD9A066, true),
+    CRIMSON("crimson", "Crimson", 0xF02A0E12, 0xFFFFE0E0, 0xFFFF6B6B, true),
+    ARCTIC("arctic", "Arctic", 0xF0EAF6FF, 0xFF0B2A44, 0xFF2B8CDB, false),
+    NEON("neon", "Neon", 0xFF0B0F0A, 0xFFD9FF3F, 0xFF9EFF00, true),
+    CYBER("cyber", "Cyberpunk", 0xF0160B2E, 0xFFFFE3FA, 0xFFFF3CC8, true),
+    ONEUI("oneui", "One UI", 0xF0101B3A, 0xFFFFFFFF, 0xFF5B8DEF, true),
+    SAND("sand", "Sand", 0xF8F2E3CB, 0xFF3B2F1E, 0xFFC28A3D, false),
+    GRAPHITE("graphite", "Graphite", 0xF01F2226, 0xFFF3F4F6, 0xFF9CA3AF, true),
     ;
 
     companion object {
@@ -150,6 +216,12 @@ data class Prefs(
     val menuText: Boolean = true,
     val menuAnimation: MenuAnimation = MenuAnimation.SCALE,
     val menuLook: MenuLook = MenuLook.DARK,
+    /** the floating pen button's finish */
+    val buttonTheme: ButtonTheme = ButtonTheme.CLASSIC,
+    /** draw the outer halo on themes that support it */
+    val iconGlow: Boolean = true,
+    /** tint the manager itself from the selected colour theme */
+    val appColorTheme: Boolean = true,
     /** floating icon diameter in dp (40..64) */
     val iconSizeDp: Float = 48f,
     /** light haptic tick when a pen picks a menu entry or grabs the icon */
@@ -232,6 +304,9 @@ object Store {
             .put("menuText", prefs.menuText)
             .put("menuAnimation", prefs.menuAnimation.key)
             .put("menuLook", prefs.menuLook.key)
+            .put("buttonTheme", prefs.buttonTheme.key)
+            .put("iconGlow", prefs.iconGlow)
+            .put("appColorTheme", prefs.appColorTheme)
             .put("iconSizeDp", prefs.iconSizeDp.toDouble())
             .put("menuHaptic", prefs.menuHaptic)
             .put("menuCloseOutside", prefs.menuCloseOutside)
@@ -302,6 +377,9 @@ object Store {
             menuText = json.optBoolean("menuText", true),
             menuAnimation = MenuAnimation.from(json.optString("menuAnimation")),
             menuLook = MenuLook.from(json.optString("menuLook")),
+            buttonTheme = ButtonTheme.from(json.optString("buttonTheme")),
+            iconGlow = json.optBoolean("iconGlow", true),
+            appColorTheme = json.optBoolean("appColorTheme", true),
             iconSizeDp = json.optDouble("iconSizeDp", 48.0).toFloat().coerceIn(40f, 64f),
             menuHaptic = json.optBoolean("menuHaptic", true),
             menuCloseOutside = json.optBoolean("menuCloseOutside", false),

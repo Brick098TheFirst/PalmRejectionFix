@@ -32,7 +32,6 @@ import dev.brick.opensung.R
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
-import dev.brick.opensung.core.MenuLook
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Slot
 import kotlin.math.abs
@@ -142,10 +141,15 @@ class HoverOverlay(private val context: Context) {
 
     fun update(newPrefs: Prefs) {
         prefs = newPrefs
-        // reposition a visible icon immediately
+        // reposition and re-skin a visible icon immediately
         val view = iconView
         val params = iconParams
         if (view != null && params != null) {
+            (view as? PenIconView)?.let { icon ->
+                icon.theme = prefs.buttonTheme
+                icon.glowEnabled = prefs.iconGlow
+                icon.invalidate()
+            }
             applyIconPosition(params)
             safely { windowManager.updateViewLayout(view, params) }
         }
@@ -183,7 +187,10 @@ class HoverOverlay(private val context: Context) {
             iconParams = null
             iconClosing = false
         }
-        val view = PenIconView(context)
+        val view = PenIconView(context).apply {
+            theme = prefs.buttonTheme
+            glowEnabled = prefs.iconGlow
+        }
         val params = WindowManager.LayoutParams(
             iconSizePx(),
             iconSizePx(),
@@ -567,15 +574,13 @@ class HoverOverlay(private val context: Context) {
         if (card != null) {
             card.animate().cancel()
             val out = card.animate().alpha(0f)
+            val cardCentre = (menuParams?.x ?: 0) + cardWidth(menuColumns, menuRows) / 2
+            val onLeft = cardCentre < iconCentre().first
+            val towardIcon = if (onLeft) 1 else -1
             when (prefs.menuAnimation) {
                 MenuAnimation.SCALE -> out.scaleX(0.9f).scaleY(0.9f)
                 MenuAnimation.FADE -> {}
-                MenuAnimation.SLIDE -> {
-                    val cardCentre = (menuParams?.x ?: 0) + cardWidth(menuColumns, menuRows) / 2
-                    val onLeft = cardCentre < iconCentre().first
-                    // retreat back towards the icon
-                    out.translationX((if (onLeft) 1 else -1) * dp(16f).toFloat())
-                }
+                MenuAnimation.SLIDE -> out.translationX(towardIcon * dp(16f).toFloat())
                 MenuAnimation.DROP -> out.translationY(-dp(10f).toFloat())
                 MenuAnimation.POP -> out.scaleX(0.82f).scaleY(0.82f)
                 MenuAnimation.SPIN -> out.rotation(-45f).scaleX(0.8f).scaleY(0.8f)
@@ -583,6 +588,37 @@ class HoverOverlay(private val context: Context) {
                     card.cameraDistance = 9000f * density
                     out.rotationY(75f).scaleX(0.86f).scaleY(0.86f)
                 }
+                MenuAnimation.BOUNCE -> out.translationY(dp(14f).toFloat())
+                    .scaleX(1.03f).scaleY(0.86f)
+                MenuAnimation.ZOOM -> out.scaleX(1.16f).scaleY(1.16f)
+                MenuAnimation.SPIRAL -> out.rotation(65f).scaleX(0.55f).scaleY(0.55f)
+                MenuAnimation.SWING -> {
+                    card.pivotX = card.width / 2f
+                    card.pivotY = 0f
+                    out.rotation(if (onLeft) -12f else 12f)
+                }
+                MenuAnimation.UNFOLD -> {
+                    card.pivotX = if (onLeft) card.width.toFloat() else 0f
+                    out.scaleX(0.05f)
+                }
+                MenuAnimation.MIST -> out.scaleX(1.1f).scaleY(1.1f)
+                MenuAnimation.TYPEWRITER -> out.translationY(dp(6f).toFloat())
+                MenuAnimation.CASCADE -> out.translationY(-dp(22f).toFloat())
+                MenuAnimation.ORBIT -> {
+                    card.cameraDistance = 9000f * density
+                    out.rotation(40f).rotationY(55f).scaleX(0.68f).scaleY(0.68f)
+                }
+                MenuAnimation.ELASTIC -> out.scaleX(0.5f).scaleY(0.5f)
+                MenuAnimation.FLY -> out.translationX(towardIcon * dp(72f).toFloat())
+                    .rotation(if (onLeft) 9f else -9f).scaleX(0.8f).scaleY(0.8f)
+                MenuAnimation.JELLY -> out.scaleX(1.1f).scaleY(0.84f)
+                MenuAnimation.FOLD -> {
+                    card.pivotX = card.width / 2f
+                    card.pivotY = card.height / 2f
+                    out.scaleY(0.04f)
+                }
+                MenuAnimation.SHATTER -> out.scaleX(0.88f).scaleY(0.88f).rotation(-5f)
+                MenuAnimation.RIPPLE -> out.scaleX(1.12f).scaleY(1.12f)
             }
             out.setDuration(CARD_OUT_MS)
                 .setInterpolator(PathInterpolator(0.4f, 0f, 1f, 1f))
@@ -758,13 +794,8 @@ class HoverOverlay(private val context: Context) {
     /** What a plate is made of, and what reads on it. */
     private class Skin(val plate: Int, val glyph: Int)
 
-    private fun skin(): Skin = when (prefs.menuLook) {
-        MenuLook.DARK -> Skin(plate = Color.argb(242, 40, 38, 44), glyph = Color.WHITE)
-        MenuLook.LIGHT -> Skin(plate = Color.argb(248, 249, 248, 252), glyph = Color.rgb(32, 30, 38))
-        MenuLook.GLASS -> Skin(plate = Color.argb(150, 18, 18, 22), glyph = Color.WHITE)
-        MenuLook.AMOLED -> Skin(plate = Color.rgb(4, 4, 6), glyph = Color.WHITE)
-        MenuLook.OCEAN -> Skin(plate = Color.argb(240, 12, 46, 72), glyph = Color.rgb(196, 241, 255))
-        MenuLook.PAPER -> Skin(plate = Color.argb(248, 247, 241, 226), glyph = Color.rgb(58, 43, 28))
+    private fun skin(): Skin = prefs.menuLook.let {
+        Skin(plate = it.plate.toInt(), glyph = it.glyph.toInt())
     }
 
     // --- the card shapes ----------------------------------------------------
@@ -1069,7 +1100,7 @@ class HoverOverlay(private val context: Context) {
             val bubble = buildBubble(slot)
             if (safely { windowManager.addView(bubble, params) }) {
                 ring += bubble to params
-                animateRingBubbleIn(bubble, params, index, size)
+                animateRingBubbleIn(bubble, params, index, size, items.size)
             }
         }
 
@@ -1092,6 +1123,7 @@ class HoverOverlay(private val context: Context) {
         params: WindowManager.LayoutParams,
         index: Int,
         size: Int,
+        count: Int,
     ) {
         val delay = index * RING_STAGGER_MS
         val bounds = screenBounds()
@@ -1226,6 +1258,275 @@ class HoverOverlay(private val context: Context) {
                     .setStartDelay(delay)
                     .setDuration(RING_TRAVEL_MS + 20)
                     .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.BOUNCE -> {
+                view.scaleX = 1.08f
+                view.scaleY = 0.72f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_POP_MS + 100)
+                    .setInterpolator(OvershootInterpolator(2.4f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.ZOOM -> {
+                view.scaleX = 1.7f
+                view.scaleY = 1.7f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_POP_MS)
+                    .setInterpolator(PathInterpolator(0.1f, 0.9f, 0.2f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SPIRAL -> {
+                view.rotation = -230f
+                view.scaleX = 0.1f
+                view.scaleY = 0.1f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 120)
+                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SWING -> {
+                view.pivotX = size / 2f
+                view.pivotY = 0f
+                view.rotation = if (index % 2 == 0) -62f else 62f
+                view.scaleX = 0.86f
+                view.scaleY = 0.86f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 80)
+                    .setInterpolator(OvershootInterpolator(1.7f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.UNFOLD -> {
+                view.scaleX = 0.04f
+                view.scaleY = 0.86f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.MIST -> {
+                view.scaleX = 1.35f
+                view.scaleY = 1.35f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay / 2)
+                    .setDuration(RING_TRAVEL_MS + 60)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.TYPEWRITER -> {
+                view.translationX = dp(8f).toFloat()
+                view.scaleX = 0.9f
+                view.scaleY = 0.9f
+                view.animate()
+                    .alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(index * 64L)
+                    .setDuration(170)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.CASCADE -> {
+                val startY = finalY - dp(42f)
+                params.y = startY
+                safely { windowManager.updateViewLayout(view, params) }
+                view.scaleX = 0.72f
+                view.scaleY = 0.72f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(index * 52L)
+                    .setDuration(RING_TRAVEL_MS)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+                val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = RING_TRAVEL_MS
+                    startDelay = index * 52L
+                    interpolator = OvershootInterpolator(1.1f)
+                    addUpdateListener { a ->
+                        if (menuClosing) return@addUpdateListener
+                        params.y = (startY + dp(42f) * a.animatedFraction).roundToInt()
+                        safely { windowManager.updateViewLayout(view, params) }
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (!menuClosing) {
+                                params.y = finalY
+                                safely { windowManager.updateViewLayout(view, params) }
+                            }
+                        }
+                    })
+                }
+                trackRingAnimator(anim)
+                anim.start()
+            }
+
+            MenuAnimation.ORBIT -> {
+                // Start a third of a turn around the ring and spiral in along the arc.
+                val finalAngle = if (prefs.menuLayout == MenuLayout.FAN) {
+                    val opensLeft = ringCentreX > bounds.width / 2
+                    val centre = if (opensLeft) Math.PI else 0.0
+                    if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
+                } else {
+                    -Math.PI / 2 + index * (2 * Math.PI / count)
+                }
+                val startAngle = finalAngle - 1.9
+                val startX = (ringCentreX + ringRadius * cos(startAngle) - size / 2).roundToInt()
+                    .coerceIn(0, (bounds.width - size).coerceAtLeast(0))
+                val startY = (ringCentreY + ringRadius * sin(startAngle) - size / 2).roundToInt()
+                    .coerceIn(bounds.top, (bounds.bottom - size).coerceAtLeast(bounds.top))
+                params.x = startX
+                params.y = startY
+                safely { windowManager.updateViewLayout(view, params) }
+                view.rotation = -140f
+                view.scaleX = 0.45f
+                view.scaleY = 0.45f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 80)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+                val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = RING_TRAVEL_MS + 80
+                    startDelay = delay
+                    interpolator = PathInterpolator(0.2f, 0f, 0.1f, 1f)
+                    addUpdateListener { a ->
+                        if (menuClosing) return@addUpdateListener
+                        val t = a.animatedFraction
+                        params.x = (startX + (finalX - startX) * t).roundToInt()
+                        params.y = (startY + (finalY - startY) * t).roundToInt()
+                        safely { windowManager.updateViewLayout(view, params) }
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (!menuClosing) {
+                                params.x = finalX
+                                params.y = finalY
+                                safely { windowManager.updateViewLayout(view, params) }
+                            }
+                        }
+                    })
+                }
+                trackRingAnimator(anim)
+                anim.start()
+            }
+
+            MenuAnimation.ELASTIC -> {
+                view.scaleX = 0.05f
+                view.scaleY = 0.05f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 130)
+                    .setInterpolator(OvershootInterpolator(4.2f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FLY -> {
+                params.x = iconX
+                params.y = iconY
+                safely { windowManager.updateViewLayout(view, params) }
+                view.alpha = 0f
+                view.rotation = 35f
+                view.scaleX = 0.45f
+                view.scaleY = 0.45f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 40)
+                    .setInterpolator(OvershootInterpolator(0.9f))
+                    .withLayer()
+                    .start()
+                val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = RING_TRAVEL_MS + 40
+                    startDelay = delay
+                    interpolator = PathInterpolator(0.16f, 1f, 0.3f, 1f)
+                    addUpdateListener { a ->
+                        if (menuClosing) return@addUpdateListener
+                        val t = a.animatedFraction
+                        params.x = (iconX + (finalX - iconX) * t).roundToInt()
+                        params.y = (iconY + (finalY - iconY) * t).roundToInt()
+                        safely { windowManager.updateViewLayout(view, params) }
+                    }
+                }
+                trackRingAnimator(anim)
+                anim.start()
+            }
+
+            MenuAnimation.JELLY -> {
+                view.scaleX = 0.34f
+                view.scaleY = 1.5f
+                view.rotation = if (index % 2 == 0) -10f else 10f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f).rotation(0f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_POP_MS + 120)
+                    .setInterpolator(OvershootInterpolator(2.8f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FOLD -> {
+                view.scaleX = 0.9f
+                view.scaleY = 0.04f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SHATTER -> {
+                view.rotation = if (index % 2 == 0) -140f else 140f
+                view.scaleX = 0.18f
+                view.scaleY = 0.18f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(index * 22L)
+                    .setDuration(RING_TRAVEL_MS + 40)
+                    .setInterpolator(OvershootInterpolator(2.1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.RIPPLE -> {
+                view.scaleX = 0.28f
+                view.scaleY = 0.28f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(index * 64L)
+                    .setDuration(RING_TRAVEL_MS + 140)
+                    .setInterpolator(PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
                     .withLayer()
                     .start()
             }
@@ -1512,6 +1813,173 @@ class HoverOverlay(private val context: Context) {
                     .withLayer()
                     .start()
             }
+
+            MenuAnimation.BOUNCE -> {
+                card.translationY = -dp(30f).toFloat()
+                card.scaleX = 1.05f
+                card.scaleY = 0.84f
+                card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 110)
+                    .setInterpolator(OvershootInterpolator(1.9f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.ZOOM -> {
+                card.scaleX = 1.3f
+                card.scaleY = 1.3f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_FADE_MS + 60)
+                    .setInterpolator(PathInterpolator(0.08f, 0.85f, 0.15f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SPIRAL -> {
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.rotation = -150f
+                card.scaleX = 0.32f
+                card.scaleY = 0.32f
+                card.animate().alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 170)
+                    .setInterpolator(OvershootInterpolator(1.15f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SWING -> {
+                card.pivotX = cardW / 2f
+                card.pivotY = 0f
+                card.rotation = if (onLeft) -15f else 15f
+                card.scaleX = 0.96f
+                card.scaleY = 0.96f
+                card.animate().alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 120)
+                    .setInterpolator(OvershootInterpolator(1.65f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.UNFOLD -> {
+                card.pivotX = if (onLeft) cardW.toFloat() else 0f
+                card.pivotY = cardH / 2f
+                card.scaleX = 0.03f
+                card.animate().alpha(1f).scaleX(1f)
+                    .setDuration(CARD_IN_MS + 50)
+                    .setInterpolator(OvershootInterpolator(0.85f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.MIST -> {
+                card.scaleX = 1.14f
+                card.scaleY = 1.14f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 130)
+                    .setInterpolator(spring)
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.TYPEWRITER -> {
+                card.animate().alpha(1f)
+                    .setDuration(CARD_FADE_MS)
+                    .setInterpolator(spring)
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.CASCADE -> {
+                card.translationY = -dp(46f).toFloat()
+                card.animate().alpha(1f).translationY(0f)
+                    .setDuration(CARD_IN_MS + 120)
+                    .setInterpolator(OvershootInterpolator(1.1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.ORBIT -> {
+                card.cameraDistance = 9000f * density
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.rotation = -85f
+                card.rotationY = if (onLeft) 45f else -45f
+                card.scaleX = 0.45f
+                card.scaleY = 0.45f
+                card.animate().alpha(1f).rotation(0f).rotationY(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 180)
+                    .setInterpolator(OvershootInterpolator(1.1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.ELASTIC -> {
+                card.scaleX = 0.1f
+                card.scaleY = 0.1f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 190)
+                    .setInterpolator(OvershootInterpolator(3.6f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FLY -> {
+                card.translationX = (if (onLeft) 1 else -1) * dp(92f).toFloat()
+                card.rotation = if (onLeft) 10f else -10f
+                card.scaleX = 0.84f
+                card.scaleY = 0.84f
+                card.animate().alpha(1f).translationX(0f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 90)
+                    .setInterpolator(PathInterpolator(0.16f, 1f, 0.3f, 1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.JELLY -> {
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.scaleX = 1.18f
+                card.scaleY = 0.78f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 150)
+                    .setInterpolator(OvershootInterpolator(3.1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FOLD -> {
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.scaleX = 0.92f
+                card.scaleY = 0.02f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 80)
+                    .setInterpolator(OvershootInterpolator(0.9f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SHATTER -> {
+                card.scaleX = 0.92f
+                card.scaleY = 0.92f
+                card.rotation = if (onLeft) -4f else 4f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f)
+                    .setDuration(CARD_FADE_MS + 40)
+                    .setInterpolator(spring)
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.RIPPLE -> {
+                card.scaleX = 0.86f
+                card.scaleY = 0.86f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 190)
+                    .setInterpolator(PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
         }
         animateCardChildren(card, columns)
     }
@@ -1537,22 +2005,82 @@ class HoverOverlay(private val context: Context) {
                 for (i in 0 until row.childCount) targets += row.getChildAt(i)
             }
         }
-        val fadeOnly = prefs.menuAnimation == MenuAnimation.FADE
+        val fadeOnly = prefs.menuAnimation == MenuAnimation.FADE ||
+            prefs.menuAnimation == MenuAnimation.MIST
         targets.forEachIndexed { index, child ->
             child.alpha = 0f
-            if (fadeOnly) {
-                child.animate().alpha(1f)
-                    .setStartDelay(20L + index * CHILD_STAGGER_MS)
-                    .setDuration(CARD_FADE_MS)
-                    .start()
-            } else {
-                child.scaleX = 0.84f
-                child.scaleY = 0.84f
-                child.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setStartDelay(30L + index * CHILD_STAGGER_MS)
-                    .setDuration(CHILD_IN_MS)
-                    .setInterpolator(OvershootInterpolator(1.15f))
-                    .start()
+            when (prefs.menuAnimation) {
+                MenuAnimation.TYPEWRITER -> {
+                    child.translationX = if (index % 2 == 0) dp(10f).toFloat() else -dp(10f).toFloat()
+                    child.scaleX = 0.94f
+                    child.scaleY = 0.94f
+                    child.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(20L + index * 62L)
+                        .setDuration(170)
+                        .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                        .start()
+                }
+
+                MenuAnimation.CASCADE -> {
+                    child.translationY = -dp(16f).toFloat()
+                    child.scaleX = 0.88f
+                    child.scaleY = 0.88f
+                    child.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(20L + index * 42L)
+                        .setDuration(CHILD_IN_MS + 30)
+                        .setInterpolator(OvershootInterpolator(1.4f))
+                        .start()
+                }
+
+                MenuAnimation.SHATTER -> {
+                    child.translationX = (if (index % 2 == 0) 1 else -1) * dp(22f).toFloat()
+                    child.translationY = ((index % 3) - 1) * dp(12f).toFloat()
+                    child.rotation = if (index % 2 == 0) -14f else 14f
+                    child.scaleX = 0.62f
+                    child.scaleY = 0.62f
+                    child.animate().alpha(1f).translationX(0f).translationY(0f)
+                        .rotation(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(10L + index * 18L)
+                        .setDuration(CHILD_IN_MS + 70)
+                        .setInterpolator(OvershootInterpolator(2.0f))
+                        .start()
+                }
+
+                MenuAnimation.JELLY -> {
+                    child.scaleX = 1.16f
+                    child.scaleY = 0.8f
+                    child.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(20L + index * 34L)
+                        .setDuration(CHILD_IN_MS + 50)
+                        .setInterpolator(OvershootInterpolator(2.9f))
+                        .start()
+                }
+
+                MenuAnimation.ORBIT -> {
+                    child.rotation = -110f
+                    child.scaleX = 0.3f
+                    child.scaleY = 0.3f
+                    child.animate().alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(30L + index * 38L)
+                        .setDuration(CHILD_IN_MS + 80)
+                        .setInterpolator(OvershootInterpolator(1.5f))
+                        .start()
+                }
+
+                else -> if (fadeOnly) {
+                    child.animate().alpha(1f)
+                        .setStartDelay(20L + index * CHILD_STAGGER_MS)
+                        .setDuration(CARD_FADE_MS + 60)
+                        .start()
+                } else {
+                    child.scaleX = 0.84f
+                    child.scaleY = 0.84f
+                    child.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(30L + index * CHILD_STAGGER_MS)
+                        .setDuration(CHILD_IN_MS)
+                        .setInterpolator(OvershootInterpolator(1.15f))
+                        .start()
+                }
             }
         }
     }
@@ -1571,6 +2099,9 @@ class HoverOverlay(private val context: Context) {
             "palm" -> R.drawable.ic_palm
             "menu" -> R.drawable.ic_apps
             "key" -> R.drawable.ic_keyboard
+            "magnifier" -> R.drawable.ic_magnifier
+            "aircommand" -> R.drawable.ic_aircommand
+            "sketch" -> R.drawable.ic_brush
             else -> R.drawable.ic_apps
         }
         return context.getDrawable(res)?.mutate()?.apply { setTint(skin().glyph) }
@@ -1587,6 +2118,9 @@ class HoverOverlay(private val context: Context) {
         "palm" -> slot.label.ifBlank { "Palm rejection" }
         "menu" -> slot.label.ifBlank { "Pen menu" }
         "key" -> slot.label.ifBlank { "Key" }
+        "magnifier" -> slot.label.ifBlank { "Magnifier" }
+        "aircommand" -> slot.label.ifBlank { "Air Command" }
+        "sketch" -> slot.label.ifBlank { "Opensung Sketch" }
         else -> slot.label.ifBlank { slot.type }
     }
 

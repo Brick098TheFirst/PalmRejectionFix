@@ -1308,6 +1308,71 @@ static void test_exclude_matches(void)
     CHECK(exclude_matches("com.a,com.ab", "com.ab") == 1);
 }
 
+static void write_test_file(const char *dir, const char *name, const char *text)
+{
+    char path[320];
+    FILE *fp;
+
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    fp = fopen(path, "w");
+    CHECK(fp != NULL);
+    if (fp) {
+        fputs(text, fp);
+        fclose(fp);
+    }
+}
+
+static void test_pen_power(void)
+{
+    char dir[] = "/tmp/opensung-power-XXXXXX";
+    char path[320];
+    struct pen_power pp;
+
+    CHECK(mkdtemp(dir) != NULL);
+    pen_power_read(dir, &pp);
+    CHECK(pp.battery == -1);
+    CHECK(pp.charging == 0);
+    CHECK(pp.docked == 0);
+    CHECK(pp.name[0] != '\0');
+
+    write_test_file(dir, "capacity", "62\n");
+    write_test_file(dir, "status", "Charging\n");
+    pen_power_read(dir, &pp);
+    CHECK(pp.battery == 62);
+    CHECK(pp.charging == 1);
+    CHECK(pp.docked == 1);
+
+    write_test_file(dir, "capacity", "10\n");
+    write_test_file(dir, "status", "Discharging\n");
+    pen_power_read(dir, &pp);
+    CHECK(pp.battery == 10);
+    CHECK(pp.charging == 0);
+    CHECK(pp.docked == 0);
+
+    snprintf(path, sizeof path, "%s/capacity", dir);
+    unlink(path);
+    write_test_file(dir, "charge_now", "1500\n");
+    write_test_file(dir, "charge_full", "4000\n");
+    write_test_file(dir, "status", "Full\n");
+    pen_power_read(dir, &pp);
+    CHECK(pp.battery == 37);
+    CHECK(pp.charging == 0);
+    CHECK(pp.docked == 1);
+
+    write_test_file(dir, "capacity", "101\n");
+    snprintf(path, sizeof path, "%s/status", dir);
+    unlink(path);
+    pen_power_read(dir, &pp);
+    CHECK(pp.battery == 37);
+    CHECK(pp.docked == 0);
+
+    snprintf(path, sizeof path, "%s/charge_now", dir);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/charge_full", dir);
+    unlink(path);
+    rmdir(dir);
+}
+
 int main(void)
 {
     test_decode();
@@ -1336,6 +1401,7 @@ int main(void)
     test_pen_swipes();
     test_btn_discovery();
     test_exclude_matches();
+    test_pen_power();
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

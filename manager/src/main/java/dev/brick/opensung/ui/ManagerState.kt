@@ -30,6 +30,8 @@ data class ManagerState(
     val screenshotService: Boolean = false,
     /** Opensung Notes is installed, so Quick Note can hand off to it. */
     val notesInstalled: Boolean = false,
+    /** Opensung Sketch is installed, so the sketch action can open a fresh page. */
+    val sketchInstalled: Boolean = false,
 ) {
     /** One short line, no explanations. */
     fun palmSummary(): String = when {
@@ -46,6 +48,37 @@ data class ManagerState(
     fun penButton(): String = status["pen_button"] ?: "auto"
 
     fun penClass(): String = status["pen_class"] ?: "unknown"
+
+    fun penDriver(): String = status["pen_driver"] ?: "—"
+
+    fun penPath(): String = status["pen_path"] ?: "—"
+
+    /** Battery line for the hero card, or "No battery" for a passive EMR pen. */
+    fun batterySummary(): String {
+        val charging = status["pen_charging"] == "1"
+        val docked = status["pen_docked"] == "1"
+        val battery = status["pen_battery"]?.toIntOrNull()
+        return when {
+            battery != null && battery >= 0 -> "$battery%" + when {
+                charging -> " · charging"
+                docked -> " · docked"
+                else -> ""
+            }
+            docked -> "Docked"
+            charging -> "Charging"
+            penClass().startsWith("passive") -> "No battery"
+            else -> "Not reported"
+        }
+    }
+
+    fun batteryPercent(): Int? = status["pen_battery"]?.toIntOrNull()?.takeIf { it in 0..100 }
+
+    fun pressureMax(): Int = status["pen_pressure_max"]?.toIntOrNull() ?: 0
+    fun distanceMax(): Int = status["pen_distance_max"]?.toIntOrNull() ?: 0
+    fun hasTilt(): Boolean = status["pen_has_tilt"] == "1"
+    fun hasPressure(): Boolean = (status["pen_has_pressure"] ?: "1") != "0"
+    fun touchSummary(): String = status["touch_devices"]?.takeIf { it.isNotBlank() && it != "(none found)" }
+        ?: "No touch node found"
 
     /** Short hero badge: the detected pen family, or a clear paused state. */
     fun penTypeSummary(): String = if (!enabled) {

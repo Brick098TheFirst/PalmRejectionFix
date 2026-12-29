@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -23,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.brick.opensung.R
+import dev.brick.opensung.core.ButtonTheme
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
 import dev.brick.opensung.core.MenuLook
@@ -45,6 +44,8 @@ fun MenuTab(
     onMenuText: (Boolean) -> Unit,
     onAnimation: (MenuAnimation) -> Unit,
     onLook: (MenuLook) -> Unit,
+    onButtonTheme: (ButtonTheme) -> Unit,
+    onIconGlow: (Boolean) -> Unit,
     onIconSize: (Float) -> Unit,
     onMenuHaptic: (Boolean) -> Unit,
     onCloseOutside: (Boolean) -> Unit,
@@ -62,25 +63,25 @@ fun MenuTab(
                 )
             }
             Note(
-                "Tap any shortcut to assign an app or a pen tool. Clear removes it without " +
-                    "closing the editor. Up to eight shortcuts fill every menu shape."
+                "Tap any shortcut to assign an S Pen tool, Air Command, Magnifier, an app or a key. " +
+                    "Up to eight shortcuts fill every menu shape."
             )
         }
 
         // --- icon behaviour --------------------------------------------------
-        SectionCard(title = "Floating icon") {
+        SectionCard(title = "Floating S Pen button") {
             ToggleRow(
-                title = "Show icon",
+                title = "Show button",
                 checked = prefs.iconEnabled,
                 onChange = onToggleIcon,
                 icon = painterResource(R.drawable.ic_pen),
-                detail = "The pen disc and floating menu are available while this is on.",
+                detail = "The floating pen button and its menu are available while this is on.",
             )
             ToggleRow(
                 title = "Air-command style",
                 checked = prefs.autoOpenMenu,
                 onChange = onToggleAutoOpen,
-                icon = painterResource(R.drawable.ic_apps),
+                icon = painterResource(R.drawable.ic_aircommand),
                 detail = "Open the menu automatically as soon as the S Pen enters hover range.",
             )
             ToggleRow(
@@ -88,21 +89,21 @@ fun MenuTab(
                 checked = prefs.iconIdleHide,
                 onChange = onToggleIdleHide,
                 icon = painterResource(R.drawable.ic_touch),
-                detail = "Fade the icon ten seconds after pen activity stops. Only a fresh pen hover brings it back.",
+                detail = "Fade the button ten seconds after pen activity stops. Only a fresh pen hover brings it back.",
             )
             ToggleRow(
                 title = "Snap to side",
                 checked = prefs.iconSnapEdges,
                 onChange = onToggleSnap,
                 icon = painterResource(R.drawable.ic_stylus),
-                detail = "Glide the dropped icon to the nearer left/right edge. Off lets it rest anywhere.",
+                detail = "Glide the dropped button to the nearer left/right edge. Off lets it rest anywhere.",
             )
             ToggleRow(
                 title = "Pen haptics",
                 checked = prefs.menuHaptic,
                 onChange = onMenuHaptic,
                 icon = painterResource(R.drawable.ic_touch),
-                detail = "A light tick when the S Pen grabs the icon or picks an entry.",
+                detail = "A light tick when the S Pen grabs the button or picks an entry.",
             )
             ToggleRow(
                 title = "Outside tap closes menu",
@@ -111,9 +112,16 @@ fun MenuTab(
                 icon = painterResource(R.drawable.ic_apps),
                 detail = "A pen touch outside the card closes it at once instead of keeping the popup alive.",
             )
+            ToggleRow(
+                title = "Halo glow",
+                checked = prefs.iconGlow,
+                onChange = onIconGlow,
+                icon = painterResource(R.drawable.ic_pen),
+                detail = "Show the accent halo on button themes that support it while the menu is open.",
+            )
             Spacer(Modifier.height(4.dp))
             ValueSlider(
-                label = "Icon size",
+                label = "Button size",
                 value = prefs.iconSizeDp,
                 valueRange = 40f..64f,
                 valueText = "${prefs.iconSizeDp.roundToInt()} dp",
@@ -122,7 +130,7 @@ fun MenuTab(
         }
 
         // --- position --------------------------------------------------------
-        SectionCard(title = "Icon position") {
+        SectionCard(title = "Button position") {
             PositionSlider(
                 label = "Across",
                 value = prefs.xFraction,
@@ -134,9 +142,43 @@ fun MenuTab(
                 onChange = { onPosition(prefs.xFraction, it) },
             )
             Note(
-                "These sliders and dragging the icon edit the same two values, so they can " +
-                    "never disagree. You can also drag the icon directly over another app."
+                "These sliders and dragging the button edit the same two values, so they can " +
+                    "never disagree. You can drag the button directly over another app."
             )
+        }
+
+        // --- button themes ---------------------------------------------------
+        SectionCard(title = "Button themes • ${ButtonTheme.entries.size}") {
+            val themes = ButtonTheme.entries
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                themes.chunked(2).forEachIndexed { rowIndex, row ->
+                    Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        row.forEachIndexed { colIndex, theme ->
+                            val index = rowIndex * 2 + colIndex
+                            ThemeTile(
+                                title = theme.title,
+                                detail = if (theme.halo) "Halo finish" else "Clean finish",
+                                selected = theme == prefs.buttonTheme,
+                                onClick = { onButtonTheme(themes[index]) },
+                                modifier = Modifier.weight(1f),
+                                leading = {
+                                    ButtonThemeSwatch(
+                                        theme = theme,
+                                        size = 42,
+                                        halo = prefs.iconGlow,
+                                    )
+                                },
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Note("16 finishes for the floating pen button. Halo themes also glow with the accent colour while the menu is open.")
         }
 
         // --- shape -----------------------------------------------------------
@@ -159,27 +201,57 @@ fun MenuTab(
             }
         }
 
-        // --- look ------------------------------------------------------------
-        SectionCard(title = "Look") {
+        // --- colour themes ---------------------------------------------------
+        SectionCard(title = "Colour themes • ${MenuLook.entries.size}") {
             val looks = MenuLook.entries
-            SegmentedOptions(
-                options = looks.map { it.title },
-                selectedIndex = looks.indexOf(prefs.menuLook).coerceAtLeast(0),
-                onSelect = { onLook(looks[it]) },
-            )
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                looks.chunked(2).forEachIndexed { rowIndex, row ->
+                    Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        row.forEachIndexed { colIndex, look ->
+                            val index = rowIndex * 2 + colIndex
+                            ThemeTile(
+                                title = look.title,
+                                detail = if (look.dark) "Dark palette" else "Light palette",
+                                selected = look == prefs.menuLook,
+                                onClick = { onLook(looks[index]) },
+                                modifier = Modifier.weight(1f),
+                                leading = { ColorThemeSwatch(look, size = 42) },
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
-            Note(lookDetail(prefs.menuLook))
+            Note("21 menu colour themes. The selected theme also tints the manager when “Use colour theme in app” is on in Settings.")
         }
 
         // --- animation -------------------------------------------------------
-        SectionCard(title = "Entrance animation") {
+        SectionCard(title = "Entrance animations • ${MenuAnimation.entries.size}") {
             val animations = MenuAnimation.entries
-            SelectableTileGrid(
-                items = animations.map { animation ->
-                    Triple(animation.title, animationShort(animation), animation == prefs.menuAnimation)
-                },
-                onSelect = { onAnimation(animations[it]) },
-            )
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                animations.chunked(2).forEachIndexed { rowIndex, row ->
+                    Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        row.forEachIndexed { colIndex, animation ->
+                            val index = rowIndex * 2 + colIndex
+                            SelectableTile(
+                                title = animation.title,
+                                detail = animationShort(animation),
+                                selected = animation == prefs.menuAnimation,
+                                onClick = { onAnimation(animations[index]) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Note(prefs.menuAnimation.detail)
         }
@@ -296,32 +368,41 @@ private fun slotKind(slot: Slot): String = when (slot.type) {
     "notes" -> "notes app"
     "menu" -> "menu action"
     "palm" -> "palm switch"
+    "magnifier" -> "screen tool"
+    "aircommand" -> "command hub"
+    "sketch" -> "sketch studio"
     else -> "action"
 }
 
 private fun layoutDetail(layout: MenuLayout): String = when (layout) {
     MenuLayout.LIST -> "Card with names"
-    MenuLayout.RADIAL -> "Bubbles around the icon"
+    MenuLayout.RADIAL -> "Bubbles around the button"
     MenuLayout.GRID -> "Two-column icons"
     MenuLayout.STRIP -> "Single compact row"
     MenuLayout.FAN -> "Half-ring towards the middle"
 }
 
-private fun lookDetail(look: MenuLook): String = when (look) {
-    MenuLook.DARK -> "Dark plates with white icons. Reads over anything."
-    MenuLook.LIGHT -> "Light plates with dark icons, for a bright page."
-    MenuLook.GLASS -> "Half see-through dark plates. Prettiest over text."
-    MenuLook.AMOLED -> "Pure black plates with crisp white icons. Blends into dark apps."
-    MenuLook.OCEAN -> "Deep blue plates with pale cyan icons."
-    MenuLook.PAPER -> "Warm cream plates with dark brown icons. Easy on bright pages."
-}
-
 private fun animationShort(animation: MenuAnimation): String = when (animation) {
-    MenuAnimation.SCALE -> "Spring from the icon"
+    MenuAnimation.SCALE -> "Spring from the button"
     MenuAnimation.FADE -> "Quiet staggered fade"
-    MenuAnimation.SLIDE -> "Glide from the icon"
+    MenuAnimation.SLIDE -> "Glide from the button"
     MenuAnimation.DROP -> "Settle from above"
     MenuAnimation.POP -> "Elastic punch-out"
     MenuAnimation.SPIN -> "Twirl into place"
     MenuAnimation.FLIP -> "Turn over on its axis"
+    MenuAnimation.BOUNCE -> "Squash and rebound"
+    MenuAnimation.ZOOM -> "Snap from larger"
+    MenuAnimation.SPIRAL -> "Unwind with a swirl"
+    MenuAnimation.SWING -> "Swing on a pivot"
+    MenuAnimation.UNFOLD -> "Unroll sideways"
+    MenuAnimation.MIST -> "Drift in softly"
+    MenuAnimation.TYPEWRITER -> "One row at a time"
+    MenuAnimation.CASCADE -> "Tumble down in turn"
+    MenuAnimation.ORBIT -> "Circle into the ring"
+    MenuAnimation.ELASTIC -> "Deep elastic rebound"
+    MenuAnimation.FLY -> "Fly in from the side"
+    MenuAnimation.JELLY -> "Wobble and settle"
+    MenuAnimation.FOLD -> "Open like a card"
+    MenuAnimation.SHATTER -> "Pop from all sides"
+    MenuAnimation.RIPPLE -> "Slow watery ripple"
 }

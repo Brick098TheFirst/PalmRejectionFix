@@ -1,8 +1,9 @@
-<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung Manager">
+<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung S Pen Manager">
 
-# Opensung
+# Opensung S Pen Manager
 
-A Magisk module that **blocks all finger touch input while an S Pen is hovering** over the screen.
+A Magisk module that **blocks all finger touch input while an S Pen is hovering** over the screen,
+plus a full S Pen manager app for custom-ROM Galaxy tablets.
 
 Samsung's stock firmware does this in the touch driver: the moment the pen enters
 hover range the panel stops reporting fingers, so a resting palm (or your other
@@ -21,6 +22,35 @@ It handles both S Pen families:
 Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running LineageOS**
 (unofficial LineageOS 22/23/24 builds, LineageOS recovery, Magisk root). See
 [Compatibility](#compatibility) for other devices.
+
+---
+
+## What's new in 4.0
+
+The companion app is now a complete **Opensung S Pen Manager** with a Material 3 Expressive UI
+and seven pages: **Home**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
+
+- **16 floating button themes** - Classic, Glass, AMOLED, Neon, One UI, Aurora, Sunset, Ocean,
+  Forest, Candy, Gold, Silver, Paper, Ink, Lavender and Cherry, with an optional halo glow.
+- **21 menu colour themes** - the original six plus Midnight, Forest, Sunset, Rose, Lavender,
+  Gold, Mint, Coffee, Crimson, Arctic, Neon, Cyberpunk, One UI, Sand and Graphite. Turn on
+  *Use colour theme in app* to tint the whole manager from the selected theme.
+- **22 entrance animations** - the original seven plus Bounce, Zoom, Spiral, Swing, Unfold, Mist,
+  Typewriter, Cascade, Orbit, Elastic, Fly, Jelly, Fold, Shatter and Ripple, each applied to the
+  card, its children and ring/fan bubbles.
+- **S Pen driver centre** - detected pen/touch nodes, kernel driver, pressure/distance/tilt axes,
+  battery, charging and magnetic dock state, grab self-test, combined-node count, live counters,
+  one-tap **Balanced / Responsive / Drawing / Palm-rejection-only** profiles, and advanced controls
+  for hover timeout, pen button code, pen type and gesture timings.
+- **Air Command hub** - a full-screen, pen-sized command grid for Smart Select, Screen Write,
+  Quick Note, Magnifier, Screenshot, Opensung Notes, Opensung Sketch and the floating pen menu.
+- **Magnifier** - captures the screen and lets the pen pan, pinch and zoom from 1x to 6x.
+- **Opensung Sketch hand-off** - open a fresh pressure-sensitive canvas when Opensung Sketch is
+  installed.
+- **More key actions** - Copy, Cut, Paste, Select all, Undo, Redo, Enter, Backspace, Delete,
+  Tab, Escape, Search and Assistant alongside the original navigation and media keys.
+- **New S Pen Manager icon** from `USETHISICON.png`, new drawables, and a Material 3 Expressive
+  theme with larger shapes, bolder type, spring motion and optional theme-tinted palettes.
 
 ---
 
@@ -225,9 +255,10 @@ and slower than the event stream.
 | Setting | Choices | What it changes |
 | --- | --- | --- |
 | Shape | **List**, **Ring**, **Grid**, **Strip**, **Fan** | a card with names, a ring of bubbles around the icon, a two-column card of icons, a single row of icons, or a half-ring of bubbles opening towards the middle of the screen. Bubble layouts grow with the number of entries, and when they would run off the screen they **move the icon window itself** towards the middle and put it back when the menu closes |
-| Look | **Dark**, **Light**, **Glass**, **Black**, **Ocean**, **Paper** | what the plates are made of: dark and opaque, light with dark glyphs, half see-through, pure AMOLED black, deep ocean blue with pale cyan glyphs, or warm cream paper with dark brown glyphs |
+| Button theme | **16 finishes** (Classic, Glass, AMOLED, Neon, One UI, Aurora, Sunset, Ocean, Forest, Candy, Gold, Silver, Paper, Ink, Lavender, Cherry) | the floating pen button's disc, rim, glyph and halo colours |
+| Colour theme | **21 palettes** (Dark, Light, Glass, Black, Ocean, Paper, Midnight, Forest, Sunset, Rose, Lavender, Gold, Mint, Coffee, Crimson, Arctic, Neon, Cyberpunk, One UI, Sand, Graphite) | plate, glyph and accent colours for the menu, and optionally the whole manager |
 | Labels | on / off | list only: the app's name beside its icon, or the icon alone |
-| Animation | **Scale**, **Fade**, **Slide**, **Drop**, **Pop**, **Spin**, **Flip** | scale springs out of the icon, slide comes from the icon towards the middle, drop settles the last few pixels, fade just appears, pop punches out elastically, spin twirls open, flip turns the card over on its vertical axis |
+| Animation | **22 styles** (Scale, Fade, Slide, Drop, Pop, Spin, Flip, Bounce, Zoom, Spiral, Swing, Unfold, Mist, Typewriter, Cascade, Orbit, Elastic, Fly, Jelly, Fold, Shatter, Ripple) | entrance and exit motion for the card, its rows and ring/fan bubbles |
 | Size | 40–64 dp | the floating icon's diameter; drag, sliders and bubble placement all use the same size |
 | Pen haptics | on / off | a light tick when the pen grabs the icon or picks an entry |
 | Outside tap | close / keep open | whether a pen touch outside the card dismisses it immediately or just restarts the ten-second timer |
@@ -258,6 +289,32 @@ ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawi
 / `WindowInsets.systemBars + displayCutout`. Nothing is drawn under the status
 bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
 instead of being placed at a raw `y` that could land under the navigation bar.
+
+### S Pen Manager pages
+
+- **Home** - live pen state, driver, battery, quick switches and the Air Command tool grid.
+- **Palm** - the original palm-rejection controls, blocking timings, stuck-pen safety and exceptions.
+- **Pen** - side-button gestures, button-plus-motion swipes, gesture tuning presets and the draw test.
+- **Tools** - all S Pen features in one hub: Smart Select, Screen Write, Quick Note, Air Command,
+  Magnifier, Screenshot, Opensung Notes, Opensung Sketch, the pen-button map and hardware capabilities.
+- **Menu** - shortcuts, floating button behaviour and position, 16 button themes, 5 shapes,
+  21 colour themes and 22 animations.
+- **Drivers** - the S Pen driver centre: kernel nodes, axes, battery/dock, profiles, detection tuning
+  and live grab counters.
+- **Setup** - Material You or colour-theme palettes, show-touches, notes integration, capture status,
+  log level, daemon status and credits.
+
+**Air Command** opens a full-screen grid of large pen-friendly tiles: Smart Select, Screen Write,
+Quick Note, Screenshot, Magnifier, Pen menu, Opensung Notes, Opensung Sketch, S Pen Manager and
+Palm rejection. Assign `Air Command` to a menu shortcut or pen-button gesture to reach it from any app.
+
+**Magnifier** takes one frame of the current screen through root `screencap` and shows it in a
+pinch-and-pan viewer from 1x to 6x. The activity window stays translucent until the capture is ready,
+so the frame is the app behind it rather than the magnifier itself.
+
+**Opensung Sketch** is a separate S Pen drawing studio. If it is installed, the Sketch shortcut opens
+a fresh canvas through `com.opensung.sketch.action.NEW_SKETCH`; otherwise the shortcut reports that it
+is not installed.
 
 ### Pen cursor
 
