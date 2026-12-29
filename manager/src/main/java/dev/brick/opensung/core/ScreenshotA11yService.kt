@@ -7,7 +7,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import dev.brick.opensung.dex.DeXHomeActivity
 import java.io.File
 
 /**
@@ -35,6 +37,72 @@ class ScreenshotA11yService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
+
+    /**
+     * Opensung DeX keyboard shortcuts, intercepted globally while DeX mode is active.
+     * The accessibility service is the only component that can see keys pressed inside
+     * other apps' freeform windows; the module already enables it with root.
+     */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (!DeXManager.shortcutsActive) return super.onKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) {
+            return super.onKeyEvent(event)
+        }
+        val meta = event.isMetaPressed
+        val alt = event.isAltPressed
+        val key = event.keyCode
+        when {
+            key == KeyEvent.KEYCODE_F1 -> {
+                showDeXShortcuts()
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_ENTER -> {
+                DeXManager.openHome(this)
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_BACK -> {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                return true
+            }
+            (meta || alt) && key == KeyEvent.KEYCODE_TAB -> {
+                performGlobalAction(GLOBAL_ACTION_RECENTS)
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_D -> {
+                DeXManager.openHome(this)
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_E -> {
+                DeXManager.openDrawer(this)
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_SLASH -> {
+                showDeXShortcuts()
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_N -> {
+                performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                return true
+            }
+            meta && key == KeyEvent.KEYCODE_L -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                }
+                return true
+            }
+        }
+        return super.onKeyEvent(event)
+    }
+
+    private fun showDeXShortcuts() {
+        runCatching {
+            startActivity(
+                Intent(this, DeXHomeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(DeXHomeActivity.EXTRA_SHOW_SHORTCUTS, true)
+            )
+        }
+    }
 
     override fun onUnbind(intent: Intent): Boolean {
         instance = null

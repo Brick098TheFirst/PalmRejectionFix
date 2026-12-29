@@ -160,10 +160,13 @@ fun SettingsTab(
         // --- about -----------------------------------------------------------
         SectionCard(title = "Credits & source") {
             Text(
-                text = "Opensung S Pen Manager restores Samsung-style palm rejection on custom " +
+                text = "Opensung Manager restores Samsung-style palm rejection on custom " +
                     "ROMs and adds a complete S Pen toolkit: Smart Select, Screen Write, Quick " +
                     "Note, Air Command, Magnifier, pinned selections, button gestures, driver " +
-                    "diagnostics and 16 button themes, 21 colour themes and 22 entrance animations.",
+                    "diagnostics, 16 button themes, 21 colour themes and 22 entrance animations. " +
+                    "Opensung DeX adds a Material 3 desktop with a floating taskbar, invisible icon " +
+                    "grid, search, freeform windows, keyboard shortcuts and automatic hiding of the " +
+                    "Android tablet taskbar through the module's root grant.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )

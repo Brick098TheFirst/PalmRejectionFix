@@ -19,13 +19,8 @@
     <queries>
         <package android:name="com.neddy.nnotes" />
         <package android:name="com.neddy.nnotes.debug" />
-        <package android:name="com.opensung.sketch" />
-        <package android:name="com.opensung.sketch.debug" />
         <intent>
             <action android:name="com.neddy.nnotes.action.NEW_NOTE" />
-        </intent>
-        <intent>
-            <action android:name="com.opensung.sketch.action.NEW_SKETCH" />
         </intent>
         <intent>
             <action android:name="android.intent.action.SEND" />
@@ -63,6 +58,38 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!--
+          Opensung DeX: the Windows-like desktop. It registers as a HOME activity
+          while DeX mode is on; the manager sets it as default home and restores
+          the previous launcher on exit.
+        -->
+        <activity
+            android:name=".dex.DeXHomeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|keyboard|navigation"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/dex_app_name"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.Opensung.DeX">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- DeX app drawer and search: a translucent Material 3 panel. -->
+        <activity
+            android:name=".dex.DeXAppDrawerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/dex_app_name"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Opensung.Translucent"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Air Command: the large S Pen command hub, started from gestures and menus. -->
         <activity
@@ -105,6 +132,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="pen-hover-menu" />
+        </service>
+
+        <!-- Keeps the Opensung DeX taskbar floating above freeform app windows. -->
+        <service
+            android:name=".dex.DeXService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="desktop-window-taskbar" />
         </service>
 
         <!--
@@ -160,6 +197,21 @@
                 <action android:name="com.smileyface.opensung.PENBUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- Quick Settings tile: enter or exit Opensung DeX from the shade. -->
+        <service
+            android:name=".DeXTile"
+            android:exported="true"
+            android:icon="@drawable/ic_dex"
+            android:label="@string/dex_tile_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
 
         <!-- Quick Settings tile: palm rejection without opening anything -->
         <service

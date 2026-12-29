@@ -1,6 +1,6 @@
-<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung S Pen Manager">
+<img src="docs/images/app-icon.png" width="96" height="96" alt="Opensung Manager">
 
-# Opensung S Pen Manager
+# Opensung Manager
 
 A Magisk module that **blocks all finger touch input while an S Pen is hovering** over the screen,
 plus a full S Pen manager app for custom-ROM Galaxy tablets.
@@ -25,10 +25,30 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 4.1
+
+- **Opensung DeX**: a Material 3 desktop experience in a new manager tab, pen-menu action,
+  Air Command tile and Quick Settings tile.
+- **Hides the Android tablet taskbar** while DeX is active by saving and applying
+  `enable_taskbar=0`, `taskbar_enabled=0`, `taskbar_show_apps_in_app=0` and
+  `policy_control=immersive.full=*` through the module's root shell, then restoring the
+  original values on exit.
+- **Windows-like desktop** with an invisible icon grid, drag-to-arrange, right-click /
+  long-press actions, keyboard navigation, type-to-search and eight Material wallpapers.
+- **Floating DeX taskbar** above freeform windows: Start button, Search pill, pinned and
+  recent apps with active indicators, clock, Wi-Fi, battery, Back / Home / Recents and an
+  Exit DeX power button.
+- **Freeform desktop windows** through `enable_freeform_support` and
+  `force_resizable_activities` with automatic fullscreen fallback.
+- **Keyboard shortcuts** intercepted globally while DeX is active (Win+Enter, Win+Backspace,
+  Win+Tab, Alt+Tab, Win+D, Win+E, Win+/, F1, Win+N, Win+L).
+- App label is now **Opensung Manager**, the icon from `USETHISICON.png` is padded into
+  the adaptive-icon safe zone, and the Opensung Sketch/Calculator experiments were removed.
+
 ## What's new in 4.0
 
-The companion app is now a complete **Opensung S Pen Manager** with a Material 3 Expressive UI
-and seven pages: **Home**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
+The companion app is now a complete **Opensung Manager** with a Material 3 Expressive UI
+and eight pages: **Home**, **DeX**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
 
 - **16 floating button themes** - Classic, Glass, AMOLED, Neon, One UI, Aurora, Sunset, Ocean,
   Forest, Candy, Gold, Silver, Paper, Ink, Lavender and Cherry, with an optional halo glow.
@@ -43,14 +63,13 @@ and seven pages: **Home**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** a
   one-tap **Balanced / Responsive / Drawing / Palm-rejection-only** profiles, and advanced controls
   for hover timeout, pen button code, pen type and gesture timings.
 - **Air Command hub** - a full-screen, pen-sized command grid for Smart Select, Screen Write,
-  Quick Note, Magnifier, Screenshot, Opensung Notes, Opensung Sketch and the floating pen menu.
+  Quick Note, Magnifier, Screenshot, Opensung Notes and the floating pen menu.
 - **Magnifier** - captures the screen and lets the pen pan, pinch and zoom from 1x to 6x.
-- **Opensung Sketch hand-off** - open a fresh pressure-sensitive canvas when Opensung Sketch is
-  installed.
 - **More key actions** - Copy, Cut, Paste, Select all, Undo, Redo, Enter, Backspace, Delete,
   Tab, Escape, Search and Assistant alongside the original navigation and media keys.
-- **New S Pen Manager icon** from `USETHISICON.png`, new drawables, and a Material 3 Expressive
-  theme with larger shapes, bolder type, spring motion and optional theme-tinted palettes.
+- **New app icon** from `USETHISICON.png`, padded into the adaptive-icon safe zone, new
+  drawables, and a Material 3 Expressive theme with larger shapes, bolder type, spring motion
+  and optional theme-tinted palettes.
 
 ---
 
@@ -290,13 +309,15 @@ ROM), so every screen and every overlay pads itself with `WindowInsets.safeDrawi
 bar, the gesture bar or a cutout, and the menu is clamped inside the usable area
 instead of being placed at a raw `y` that could land under the navigation bar.
 
-### S Pen Manager pages
+### Opensung Manager pages
 
 - **Home** - live pen state, driver, battery, quick switches and the Air Command tool grid.
+- **DeX** - enter/exit Opensung DeX, live taskbar/freeform/home status, desktop features, wallpapers,
+  DeX settings, keyboard shortcuts and an explanation of the root settings the module applies.
 - **Palm** - the original palm-rejection controls, blocking timings, stuck-pen safety and exceptions.
 - **Pen** - side-button gestures, button-plus-motion swipes, gesture tuning presets and the draw test.
 - **Tools** - all S Pen features in one hub: Smart Select, Screen Write, Quick Note, Air Command,
-  Magnifier, Screenshot, Opensung Notes, Opensung Sketch, the pen-button map and hardware capabilities.
+  Magnifier, Screenshot, Opensung Notes, the pen-button map and hardware capabilities.
 - **Menu** - shortcuts, floating button behaviour and position, 16 button themes, 5 shapes,
   21 colour themes and 22 animations.
 - **Drivers** - the S Pen driver centre: kernel nodes, axes, battery/dock, profiles, detection tuning
@@ -305,16 +326,71 @@ instead of being placed at a raw `y` that could land under the navigation bar.
   log level, daemon status and credits.
 
 **Air Command** opens a full-screen grid of large pen-friendly tiles: Smart Select, Screen Write,
-Quick Note, Screenshot, Magnifier, Pen menu, Opensung Notes, Opensung Sketch, S Pen Manager and
-Palm rejection. Assign `Air Command` to a menu shortcut or pen-button gesture to reach it from any app.
+Quick Note, Screenshot, Magnifier, Pen menu, Opensung Notes, Opensung Manager and Palm rejection.
+Assign `Air Command` to a menu shortcut or pen-button gesture to reach it from any app.
 
 **Magnifier** takes one frame of the current screen through root `screencap` and shows it in a
 pinch-and-pan viewer from 1x to 6x. The activity window stays translucent until the capture is ready,
 so the frame is the app behind it rather than the magnifier itself.
 
-**Opensung Sketch** is a separate S Pen drawing studio. If it is installed, the Sketch shortcut opens
-a fresh canvas through `com.opensung.sketch.action.NEW_SKETCH`; otherwise the shortcut reports that it
-is not installed.
+### Opensung DeX
+
+Opensung DeX turns the tablet into a desktop without needing Samsung's One UI:
+
+1. On entry the manager saves the current values of eight platform settings to
+   `/data/adb/opensung/dex_env` and then changes them through the module's root shell:
+   - `settings put system enable_taskbar 0` disables the LineageOS/AOSP Launcher3 tablet taskbar.
+   - `settings put secure taskbar_enabled 0` disables the system taskbar used by Pixel/Android 13+ builds.
+   - `settings put global taskbar_show_apps_in_app 0` removes the Android 13+ app-icon taskbar in apps.
+   - `settings put global policy_control immersive.full=*` hides status and navigation bars.
+   - `settings put global enable_freeform_support 1` and
+     `settings put global/secure force_resizable_activities 1` enable resizable freeform windows.
+   - `cmd package set-home-activity com.smileyface.opensung/dev.brick.opensung.dex.DeXHomeActivity`
+     makes the DeX desktop the home screen while the mode is active.
+2. The manager starts `DeXService`, a foreground service with a `TYPE_APPLICATION_OVERLAY`
+   taskbar anchored to the bottom edge, and opens `DeXHomeActivity`.
+3. Apps launch with `am start --windowingMode 5 -n package/activity`; if the ROM refuses
+   freeform they open fullscreen and the user is told. Drag a window's title bar to move it
+   and resize from its edges.
+4. Exit DeX from the manager tab, the taskbar power button, the Quick Settings tile, or the
+   desktop right-click menu. Every saved setting and the original default launcher are restored.
+
+**Desktop.** `DeXHomeActivity` draws a Material wallpaper, a thin status row, and desktop icons
+on an invisible grid (108 dp cells). Tap opens in a window; drag rearranges and snaps to a slot;
+right-click or long-press opens actions (open window, open fullscreen, pin/unpin taskbar,
+add/remove from desktop, app info). Arrow keys move the selection, Enter opens, Delete removes,
+Menu opens actions, and typing a letter opens search with that letter. A right-click or
+long-press on empty desktop offers the app drawer, wallpaper picker, Opensung Manager and Exit DeX.
+
+**Taskbar.** The overlay taskbar contains the Start/apps button, a Search pill, pinned and recent
+apps (with an active-app dot driven by UsageStats), the clock and date, Wi-Fi and battery
+indicators, Back / Home / Recents navigation buttons and the Exit DeX power button. It remains
+above freeform windows because it is a `TYPE_APPLICATION_OVERLAY` window.
+
+**App drawer & search.** Tapping Start or Search opens `DeXAppDrawerActivity`, a translucent
+Material 3 panel with a focused search field, an adaptive app grid and keyboard support
+(type to filter, arrows + Enter to launch, Escape to close). Right-click or long-press an app
+for the same pin/desktop/fullscreen/app-info actions. Pinned and desktop membership is shown
+with small dots.
+
+**Keyboard shortcuts while DeX is active.** The module-enabled accessibility service requests
+key-event filtering and intercepts these combinations in any app:
+
+| Shortcut | Action |
+| --- | --- |
+| Win + Enter | Home / Opensung DeX desktop |
+| Win + Backspace | Back |
+| Win + Tab or Alt + Tab | Recent apps / switch windows |
+| Win + D | Show the DeX desktop |
+| Win + E | Open the app drawer |
+| Win + / or F1 | Show the shortcut sheet |
+| Win + N | Notification shade |
+| Win + L | Lock screen |
+
+**Compatibility notes.** Taskbar hiding targets the common AOSP/Lineage/Pixel keys listed above;
+some vendor ROMs may ignore a key. Freeform depends on the ROM's windowing support; Opensung
+falls back to fullscreen launches when it is unavailable. DeX mode is also available as a
+Quick Settings tile and as an assignable menu shortcut / pen-button action / Air Command tile.
 
 ### Pen cursor
 

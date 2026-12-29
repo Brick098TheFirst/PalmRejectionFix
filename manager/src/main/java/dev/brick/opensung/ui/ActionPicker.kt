@@ -70,11 +70,11 @@ fun ActionPicker(
                     onClick = { onPick(Slot(type = "magnifier", label = "Magnifier")) },
                 )
                 NavRow(
-                    title = "Opensung Sketch",
-                    detail = "Open a fresh pressure-sensitive canvas in the Opensung Sketch studio.",
-                    icon = painterResource(R.drawable.ic_brush),
-                    selected = current.type == "sketch",
-                    onClick = { onPick(Slot(type = "sketch", label = "Opensung Sketch")) },
+                    title = "Opensung DeX",
+                    detail = "Desktop mode: hidden Android taskbar, Windows-like desktop, taskbar, search, freeform windows.",
+                    icon = painterResource(R.drawable.ic_dex),
+                    selected = current.type == "dex",
+                    onClick = { onPick(Slot(type = "dex", label = "Opensung DeX")) },
                 )
             }
 

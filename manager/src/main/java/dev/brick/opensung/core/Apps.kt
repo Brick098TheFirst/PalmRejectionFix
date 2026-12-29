@@ -5,9 +5,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 
-data class AppEntry(val pkg: String, val label: String, val icon: Drawable?)
+data class AppEntry(
+    val pkg: String,
+    val label: String,
+    val icon: Drawable?,
+    /** "package/activity" of the launcher entry, used by Opensung DeX freeform launch. */
+    val component: String = "",
+)
 
-/** The installed apps the pen menu can launch. */
+/** The installed apps the pen menu and Opensung DeX can launch. */
 object Apps {
 
     fun launchable(context: Context): List<AppEntry> {
@@ -17,10 +23,17 @@ object Apps {
         val self = context.packageName
         return resolved
             .asSequence()
-            .mapNotNull { it.activityInfo?.packageName }
-            .filter { it != self }
-            .distinct()
-            .mapNotNull { pkg -> entry(context, pkg) }
+            .filter { it.activityInfo != null && it.activityInfo.packageName != self }
+            .distinctBy { it.activityInfo.packageName }
+            .map { ri ->
+                val ai = ri.activityInfo
+                AppEntry(
+                    pkg = ai.packageName,
+                    label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(ai.packageName),
+                    icon = runCatching { ri.loadIcon(pm) }.getOrNull(),
+                    component = "${ai.packageName}/${ai.name}",
+                )
+            }
             .sortedBy { it.label.lowercase() }
             .toList()
     }
@@ -29,10 +42,20 @@ object Apps {
         val pm = context.packageManager
         return try {
             val info = pm.getApplicationInfo(pkg, 0)
-            AppEntry(pkg, pm.getApplicationLabel(info).toString(), pm.getApplicationIcon(info))
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            val component = launch?.component?.let { "${it.packageName}/${it.className}" }.orEmpty()
+            AppEntry(pkg, pm.getApplicationLabel(info).toString(), pm.getApplicationIcon(info), component)
         } catch (t: Throwable) {
             null
         }
+    }
+
+    /** Resolve the launcher component of a package, e.g. for a freeform `am start -n`. */
+    fun component(context: Context, pkg: String): String? {
+        val pm = context.packageManager
+        val intent = pm.getLaunchIntentForPackage(pkg) ?: return null
+        val comp = intent.component ?: return null
+        return "${comp.packageName}/${comp.className}"
     }
 
     fun launch(context: Context, pkg: String): Boolean {

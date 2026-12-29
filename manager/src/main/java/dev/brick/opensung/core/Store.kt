@@ -159,7 +159,7 @@ enum class MenuLook(
     OCEAN("ocean", "Ocean", 0xF00C2E48, 0xFFC4F1FF, 0xFF64D2FF, true),
     PAPER("paper", "Paper", 0xF8F7F1E2, 0xFF3A2B1C, 0xFF8D6E63, false),
 
-    // 15 colour themes added with the S Pen Manager upgrade.
+    // 15 colour themes added with the Opensung Manager upgrade.
     MIDNIGHT("midnight", "Midnight", 0xF00D1329, 0xFFE0E7FF, 0xFF8EA2FF, true),
     FOREST("forest", "Forest", 0xF00F2418, 0xFFD9FBE5, 0xFF6EE7A8, true),
     SUNSET("sunset", "Sunset", 0xF02A1024, 0xFFFFE8D6, 0xFFFF9E64, true),
@@ -236,6 +236,24 @@ data class Prefs(
     val exemptButton: List<String> = emptyList(),
     /** follow the system, or force one of them */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+
+    // --- Opensung DeX --------------------------------------------------------
+    /** DeX mode is active: the module hides the Android tablet taskbar and the desktop runs. */
+    val dexEnabled: Boolean = false,
+    /** wallpaper key chosen on the DeX desktop */
+    val dexWallpaper: String = "bloom",
+    /** packages pinned to the DeX taskbar */
+    val dexPinned: List<String> = emptyList(),
+    /** packages placed on the DeX desktop grid, in invisible-grid slot order */
+    val dexDesktop: List<String> = emptyList(),
+    /** true after the first-run desktop and taskbar suggestions were written */
+    val dexLayoutReady: Boolean = false,
+    /** hide the Android tablet taskbar with settings through the module's root grant */
+    val dexHideTaskbar: Boolean = true,
+    /** hide system status and navigation bars while DeX mode is active */
+    val dexImmersive: Boolean = true,
+    /** launch apps into resizable freeform windows (desktop mode) */
+    val dexFreeform: Boolean = true,
 ) {
     fun action(gesture: Gesture): Slot = penActions[gesture.key] ?: Slot()
 
@@ -316,6 +334,14 @@ object Store {
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
             .put("exemptButton", JSONArray(prefs.exemptButton))
             .put("themeMode", prefs.themeMode.key)
+            .put("dexEnabled", prefs.dexEnabled)
+            .put("dexWallpaper", prefs.dexWallpaper)
+            .put("dexPinned", JSONArray(prefs.dexPinned))
+            .put("dexDesktop", JSONArray(prefs.dexDesktop))
+            .put("dexLayoutReady", prefs.dexLayoutReady)
+            .put("dexHideTaskbar", prefs.dexHideTaskbar)
+            .put("dexImmersive", prefs.dexImmersive)
+            .put("dexFreeform", prefs.dexFreeform)
             .toString(2)
     }
 
@@ -389,6 +415,14 @@ object Store {
             exemptPalm = parseList(json, "exemptPalm"),
             exemptButton = parseList(json, "exemptButton"),
             themeMode = ThemeMode.from(json.optString("themeMode")),
+            dexEnabled = json.optBoolean("dexEnabled", false),
+            dexWallpaper = json.optString("dexWallpaper", "bloom").ifBlank { "bloom" },
+            dexPinned = parseList(json, "dexPinned"),
+            dexDesktop = parseList(json, "dexDesktop"),
+            dexLayoutReady = json.optBoolean("dexLayoutReady", false),
+            dexHideTaskbar = json.optBoolean("dexHideTaskbar", true),
+            dexImmersive = json.optBoolean("dexImmersive", true),
+            dexFreeform = json.optBoolean("dexFreeform", true),
         )
     } catch (t: Throwable) {
         Prefs()
