@@ -44,6 +44,7 @@ fun PalmTab(
     val blocking = state.status["state"] == "blocking"
     val penTypeIndex = PEN_TYPES.indexOfFirst { it.value == config["pen_type"] }.coerceAtLeast(0)
     val releaseIndex = RELEASE.indexOfFirst { it.value == config["release_ms"] }.coerceAtLeast(2)
+    val staleIndex = STALE.indexOfFirst { it.value == config["stale_release_ms"] }.coerceAtLeast(0)
 
     PageScroller(modifier) {
         // --- hero status ----------------------------------------------------
@@ -177,6 +178,15 @@ fun PalmTab(
             )
             Spacer(Modifier.height(6.dp))
             Note(RELEASE[releaseIndex].detail)
+            Spacer(Modifier.height(10.dp))
+            SectionTitle("Stuck-pen safety release")
+            SegmentedOptions(
+                options = STALE.map { it.title },
+                selectedIndex = staleIndex,
+                onSelect = { onConfig("stale_release_ms", STALE[it].value) },
+            )
+            Spacer(Modifier.height(6.dp))
+            Note(STALE[staleIndex].detail)
             Spacer(Modifier.height(6.dp))
             ToggleRow(
                 title = "Release when the screen is off",
@@ -268,4 +278,17 @@ internal val RELEASE = listOf(
     ConfigOption("Quick", "80", "80 ms: snappy, still tolerates a brief loss of hover."),
     ConfigOption("Balanced", "auto", "auto: 120 ms for a passive pen, 300 ms for a Bluetooth pen."),
     ConfigOption("Sticky", "300", "300 ms: safest while drawing, fingers wait a beat longer."),
+    ConfigOption("Long", "600", "600 ms: keeps fingers out during brief pen lifts over the panel."),
+)
+
+/**
+ * Safety release for a digitiser that loses the "pen left" report (or a pen whose
+ * sensor holds BTN_TOOL_PEN). After this much total pen silence with no contact,
+ * fingers are given back even if the tool bit still reads as set.
+ */
+internal val STALE = listOf(
+    ConfigOption("Auto", "auto", "auto: 8 s for a passive pen, 12 s for a Bluetooth pen."),
+    ConfigOption("5 s", "5000", "5 seconds: recovers stuck fingers fastest, may release a very still hover."),
+    ConfigOption("15 s", "15000", "15 seconds: generous for slow writing, still self-heals."),
+    ConfigOption("Off", "0", "Never release on silence alone - only when the driver reports the pen gone."),
 )

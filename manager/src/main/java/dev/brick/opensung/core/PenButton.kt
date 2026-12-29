@@ -58,7 +58,7 @@ object PenButton {
 
             // Smart Select / Screen Write / Quick Note share one capture workspace,
             // whether launched from the floating menu or from a pen-button gesture.
-            "select", "write", "note" -> {
+            "select", "write", "note", "notes" -> {
                 CaptureWorkspace.launch(context, action)
                 null
             }
@@ -73,6 +73,8 @@ object PenButton {
         Triple("home", "Home", "input keyevent KEYCODE_HOME"),
         Triple("recents", "Recent apps", "input keyevent KEYCODE_APP_SWITCH"),
         Triple("notifications", "Notification shade", "cmd statusbar expand-notifications"),
+        Triple("quicksettings", "Quick settings", "cmd statusbar expand-settings"),
+        Triple("sleep", "Sleep screen", "input keyevent KEYCODE_SLEEP"),
         Triple("playpause", "Play / pause", "input keyevent KEYCODE_MEDIA_PLAY_PAUSE"),
         Triple("next", "Next track", "input keyevent KEYCODE_MEDIA_NEXT"),
         Triple("previous", "Previous track", "input keyevent KEYCODE_MEDIA_PREVIOUS"),

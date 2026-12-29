@@ -570,27 +570,39 @@ static void test_tool_from_keybits(void)
 }
 
 /*
- * A pen that is in range and never moves again must keep the block up: this is
- * the Gboard case (pen above the keyboard, finger tapping keys). The polled tool
- * state feeds last_event, so the stale guard can never expire while in range.
+ * A tool bit that stays set with no events is the "fingers never come back"
+ * bug: the pen sensor or driver loses the out-of-range report, so the daemon
+ * would believe the pen hovers forever. The stale safety release has to fire
+ * after the last real event even though the polled bit is still 1. A tip that
+ * is actually on the glass (BTN_TOUCH/pressure) is never released this way.
  */
-static void test_motionless_pen_keeps_block(void)
+static void test_stale_tool_release(void)
 {
     struct penstate s;
+    struct pevent e;
 
     penstate_init(&s, 1000);
     s.tool_pen = 1;
-    s.tool_reported_off = 1; /* proximity is polled, so silence means nothing */
+    s.tool_reported_off = 1;
     s.last_event = 1000;
 
-    /* simulate the loop refreshing last_event while the bit stays set */
-    CHECK(penstate_update(&s, 20000, HOVER_IDLE_TOOL_MS, 8000) == 0); /* stale fires: no poll */
-    s.last_event = 20000;
-    CHECK(penstate_update(&s, 20000, HOVER_IDLE_TOOL_MS, 8000) == 1);
-    s.last_event = 60000;
+    /* still inside the stale window: a motionless hover keeps the block */
+    CHECK(penstate_update(&s, 8000, HOVER_IDLE_TOOL_MS, 8000) == 1);
+    /* the window expires: the stuck bit cannot hold the block forever */
+    CHECK(penstate_update(&s, 9001, HOVER_IDLE_TOOL_MS, 8000) == 0);
+    CHECK(strstr(s.reason, "stale") != NULL);
+
+    /* a real event brings the block straight back even while the bit is set */
+    s.last_event = 10000;
+    CHECK(penstate_update(&s, 10000, HOVER_IDLE_TOOL_MS, 8000) == 1);
+
+    /* pen touching the glass must never be dropped by the stale guard */
+    e = ev_key(BTN_TOUCH, 1);
+    penstate_feed(&s, &e, 10000);
     CHECK(penstate_update(&s, 60000, HOVER_IDLE_TOOL_MS, 8000) == 1);
 
-    /* the moment the bit clears, the block goes */
+    /* and the moment the bit clears the block goes at once */
+    s.touching = 0;
     s.tool_pen = 0;
     CHECK(penstate_update(&s, 60100, HOVER_IDLE_TOOL_MS, 8000) == 0);
 }
@@ -1310,7 +1322,7 @@ int main(void)
     test_app_ping();
     test_reasons();
     test_tool_from_keybits();
-    test_motionless_pen_keeps_block();
+    test_stale_tool_release();
     test_hover_idle_window();
     test_hover_idle_config();
     test_status_file();

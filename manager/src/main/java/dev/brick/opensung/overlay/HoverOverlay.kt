@@ -16,6 +16,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -69,6 +70,13 @@ class HoverOverlay(private val context: Context) {
     private fun dp(value: Float): Int = (value * density).roundToInt()
 
     private var prefs = Prefs()
+
+    private fun iconSizePx(): Int = dp(prefs.iconSizeDp.coerceIn(40f, 64f))
+
+    private fun haptic(view: View) {
+        if (!prefs.menuHaptic) return
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
 
     private var iconView: View? = null
     private var iconParams: WindowManager.LayoutParams? = null
@@ -177,8 +185,8 @@ class HoverOverlay(private val context: Context) {
         }
         val view = PenIconView(context)
         val params = WindowManager.LayoutParams(
-            dp(ICON_SIZE_DP),
-            dp(ICON_SIZE_DP),
+            iconSizePx(),
+            iconSizePx(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -267,7 +275,7 @@ class HoverOverlay(private val context: Context) {
      */
     private fun applyIconPosition(params: WindowManager.LayoutParams) {
         val bounds = screenBounds()
-        val size = dp(ICON_SIZE_DP)
+        val size = iconSizePx()
         val margin = dp(EDGE_MARGIN_DP)
         val minX = margin
         val maxX = (bounds.width - size - margin).coerceAtLeast(minX)
@@ -297,7 +305,7 @@ class HoverOverlay(private val context: Context) {
     /** The icon's centre in screen coordinates, whether or not it is on screen. */
     private fun iconCentre(): Pair<Int, Int> {
         val bounds = screenBounds()
-        val size = dp(ICON_SIZE_DP)
+        val size = iconSizePx()
         val params = iconParams
         if (params != null) return (params.x + size / 2) to (params.y + size / 2)
 
@@ -338,6 +346,7 @@ class HoverOverlay(private val context: Context) {
                     downY = event.rawY
                     originX = params.x
                     originY = params.y
+                    haptic(touched)
                     touched.animate().cancel()
                     touched.animate().scaleX(0.9f).scaleY(0.9f)
                         .setDuration(90)
@@ -355,7 +364,7 @@ class HoverOverlay(private val context: Context) {
                     }
                     if (!iconDragging) return@setOnTouchListener false
                     val bounds = screenBounds()
-                    val size = dp(ICON_SIZE_DP)
+                    val size = iconSizePx()
                     params.x = (originX + dx).roundToInt()
                         .coerceIn(0, (bounds.width - size).coerceAtLeast(0))
                     params.y = (originY + dy).roundToInt()
@@ -406,7 +415,7 @@ class HoverOverlay(private val context: Context) {
      */
     private fun snapIconToSide(view: View, params: WindowManager.LayoutParams): Boolean {
         val bounds = screenBounds()
-        val size = dp(ICON_SIZE_DP)
+        val size = iconSizePx()
         val margin = dp(EDGE_MARGIN_DP)
         val centreX = params.x + size / 2
         val targetX = if (centreX < bounds.width / 2) margin
@@ -462,7 +471,7 @@ class HoverOverlay(private val context: Context) {
     /** Turn where the icon was dropped into the fractions the app shows and keeps. */
     private fun commitIconPosition(params: WindowManager.LayoutParams) {
         val bounds = screenBounds()
-        val size = dp(ICON_SIZE_DP)
+        val size = iconSizePx()
         val margin = dp(EDGE_MARGIN_DP)
         val minX = margin
         val maxX = (bounds.width - size - margin).coerceAtLeast(minX)
@@ -484,7 +493,7 @@ class HoverOverlay(private val context: Context) {
             return
         }
         when (prefs.menuLayout) {
-            MenuLayout.RADIAL -> showRing(items)
+            MenuLayout.RADIAL, MenuLayout.FAN -> showRing(items)
             MenuLayout.GRID -> showCard(items, columns = 2)
             MenuLayout.STRIP -> showCard(items, columns = 0)
             MenuLayout.LIST -> showCard(items, columns = 1)
@@ -568,6 +577,12 @@ class HoverOverlay(private val context: Context) {
                     out.translationX((if (onLeft) 1 else -1) * dp(16f).toFloat())
                 }
                 MenuAnimation.DROP -> out.translationY(-dp(10f).toFloat())
+                MenuAnimation.POP -> out.scaleX(0.82f).scaleY(0.82f)
+                MenuAnimation.SPIN -> out.rotation(-45f).scaleX(0.8f).scaleY(0.8f)
+                MenuAnimation.FLIP -> {
+                    card.cameraDistance = 9000f * density
+                    out.rotationY(75f).scaleX(0.86f).scaleY(0.86f)
+                }
             }
             out.setDuration(CARD_OUT_MS)
                 .setInterpolator(PathInterpolator(0.4f, 0f, 1f, 1f))
@@ -747,6 +762,9 @@ class HoverOverlay(private val context: Context) {
         MenuLook.DARK -> Skin(plate = Color.argb(242, 40, 38, 44), glyph = Color.WHITE)
         MenuLook.LIGHT -> Skin(plate = Color.argb(248, 249, 248, 252), glyph = Color.rgb(32, 30, 38))
         MenuLook.GLASS -> Skin(plate = Color.argb(150, 18, 18, 22), glyph = Color.WHITE)
+        MenuLook.AMOLED -> Skin(plate = Color.rgb(4, 4, 6), glyph = Color.WHITE)
+        MenuLook.OCEAN -> Skin(plate = Color.argb(240, 12, 46, 72), glyph = Color.rgb(196, 241, 255))
+        MenuLook.PAPER -> Skin(plate = Color.argb(248, 247, 241, 226), glyph = Color.rgb(58, 43, 28))
     }
 
     // --- the card shapes ----------------------------------------------------
@@ -777,10 +795,16 @@ class HoverOverlay(private val context: Context) {
         val onLeft = positionCard(params, columns, items.size)
 
         card.setOnTouchListener { _, event ->
-            // A pen touch anywhere else is not a dismissal, it just restarts the timer -
-            // with the menu opened by the pen, the next thing is usually the pen reaching
-            // for the card. A finger is not a pen, so it does nothing at all.
-            if (event.action == MotionEvent.ACTION_OUTSIDE && isPen(event)) onMenuClosed?.invoke()
+            // A pen touch anywhere else restarts the timer by default - with the menu
+            // opened by the pen, the next thing is usually the pen reaching for the
+            // card. If the user prefers an outside tap to dismiss, close it instead.
+            // A finger is not a pen, so it does nothing at all.
+            if (event.action == MotionEvent.ACTION_OUTSIDE && isPen(event)) {
+                if (prefs.menuCloseOutside) {
+                    hideMenu()
+                }
+                onMenuClosed?.invoke()
+            }
             false
         }
 
@@ -815,7 +839,7 @@ class HoverOverlay(private val context: Context) {
     ): Boolean {
         val bounds = screenBounds()
         val gap = dp(EDGE_MARGIN_DP)
-        val size = dp(ICON_SIZE_DP)
+        val size = iconSizePx()
         val (centreX, centreY) = iconCentre()
         val onLeft = centreX > bounds.width / 2
 
@@ -975,6 +999,7 @@ class HoverOverlay(private val context: Context) {
                 MotionEvent.ACTION_DOWN -> {
                     fromPen = isPen(event)
                     if (fromPen) {
+                        haptic(view)
                         view.animate().cancel()
                         view.animate().scaleX(0.9f).scaleY(0.9f)
                             .setDuration(80)
@@ -1165,6 +1190,45 @@ class HoverOverlay(private val context: Context) {
                 trackRingAnimator(anim)
                 anim.start()
             }
+
+            MenuAnimation.POP -> {
+                view.scaleX = 0.12f
+                view.scaleY = 0.12f
+                view.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_POP_MS + 110)
+                    .setInterpolator(OvershootInterpolator(2.5f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SPIN -> {
+                view.rotation = -170f
+                view.scaleX = 0.22f
+                view.scaleY = 0.22f
+                view.animate()
+                    .alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 60)
+                    .setInterpolator(OvershootInterpolator(1.25f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FLIP -> {
+                view.cameraDistance = 8000f * density
+                view.rotationY = 90f
+                view.scaleX = 0.82f
+                view.scaleY = 0.82f
+                view.animate()
+                    .alpha(1f).rotationY(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(RING_TRAVEL_MS + 20)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
         }
     }
 
@@ -1190,8 +1254,8 @@ class HoverOverlay(private val context: Context) {
     private fun computeRingCentre(allowShift: Boolean, smooth: Boolean = false) {
         val bounds = screenBounds()
         val size = dp(RING_ITEM_DP)
-        val baseX = iconHomeX + size / 2
-        val baseY = iconHomeY + size / 2
+        val baseX = iconHomeX + iconSizePx() / 2
+        val baseY = iconHomeY + iconSizePx() / 2
 
         val shiftX: Int
         val shiftY: Int
@@ -1275,7 +1339,14 @@ class HoverOverlay(private val context: Context) {
     private fun applyRingPosition(index: Int, count: Int, params: WindowManager.LayoutParams) {
         val bounds = screenBounds()
         val size = dp(RING_ITEM_DP)
-        val angle = -Math.PI / 2 + index * (2 * Math.PI / count)
+        val angle = if (prefs.menuLayout == MenuLayout.FAN) {
+            // Half-ring opening towards the screen interior: right-side icons fan left.
+            val opensLeft = iconCentre().first > bounds.width / 2
+            val centre = if (opensLeft) Math.PI else 0.0
+            if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
+        } else {
+            -Math.PI / 2 + index * (2 * Math.PI / count)
+        }
         val cx = ringCentreX + (ringRadius * cos(angle)).roundToInt()
         val cy = ringCentreY + (ringRadius * sin(angle)).roundToInt()
         params.x = (cx - size / 2).coerceIn(0, (bounds.width - size).coerceAtLeast(0))
@@ -1404,6 +1475,43 @@ class HoverOverlay(private val context: Context) {
                     .withLayer()
                     .start()
             }
+
+            MenuAnimation.POP -> {
+                card.scaleX = 0.45f
+                card.scaleY = 0.45f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 110)
+                    .setInterpolator(OvershootInterpolator(2.3f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.SPIN -> {
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.rotation = -75f
+                card.scaleX = 0.65f
+                card.scaleY = 0.65f
+                card.animate().alpha(1f).rotation(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 120)
+                    .setInterpolator(OvershootInterpolator(1.1f))
+                    .withLayer()
+                    .start()
+            }
+
+            MenuAnimation.FLIP -> {
+                card.cameraDistance = 9000f * density
+                card.pivotX = cardW / 2f
+                card.pivotY = cardH / 2f
+                card.rotationY = if (onLeft) 80f else -80f
+                card.scaleX = 0.92f
+                card.scaleY = 0.92f
+                card.animate().alpha(1f).rotationY(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(CARD_IN_MS + 90)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0.1f, 1f))
+                    .withLayer()
+                    .start()
+            }
         }
         animateCardChildren(card, columns)
     }
@@ -1459,6 +1567,7 @@ class HoverOverlay(private val context: Context) {
             "select" -> R.drawable.ic_screenshot
             "write" -> R.drawable.ic_touch
             "note" -> R.drawable.ic_pen
+            "notes" -> R.drawable.ic_pen
             "palm" -> R.drawable.ic_palm
             "menu" -> R.drawable.ic_apps
             "key" -> R.drawable.ic_keyboard
@@ -1474,6 +1583,7 @@ class HoverOverlay(private val context: Context) {
         "select" -> slot.label.ifBlank { "Smart select" }
         "write" -> slot.label.ifBlank { "Screen write" }
         "note" -> slot.label.ifBlank { "Quick note" }
+        "notes" -> slot.label.ifBlank { "Opensung note" }
         "palm" -> slot.label.ifBlank { "Palm rejection" }
         "menu" -> slot.label.ifBlank { "Pen menu" }
         "key" -> slot.label.ifBlank { "Key" }

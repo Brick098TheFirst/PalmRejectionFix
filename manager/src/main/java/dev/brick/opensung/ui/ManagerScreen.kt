@@ -88,6 +88,10 @@ fun ManagerScreen(
     onMenuText: (Boolean) -> Unit,
     onAnimation: (MenuAnimation) -> Unit,
     onLook: (MenuLook) -> Unit,
+    onIconSize: (Float) -> Unit,
+    onMenuHaptic: (Boolean) -> Unit,
+    onCloseOutside: (Boolean) -> Unit,
+    onQuickNoteInNotes: (Boolean) -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearSlot: (Int) -> Unit,
     onRefresh: () -> Unit,
@@ -194,6 +198,9 @@ fun ManagerScreen(
                             onMenuText = onMenuText,
                             onAnimation = onAnimation,
                             onLook = onLook,
+                            onIconSize = onIconSize,
+                            onMenuHaptic = onMenuHaptic,
+                            onCloseOutside = onCloseOutside,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -202,6 +209,7 @@ fun ManagerScreen(
                             onTheme = onTheme,
                             onShowTouches = onShowTouches,
                             onConfig = onConfig,
+                            onQuickNoteInNotes = onQuickNoteInNotes,
                             onRefresh = onRefresh,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -270,6 +278,10 @@ fun ManagerScreen(
                         onMenuText = onMenuText,
                         onAnimation = onAnimation,
                         onLook = onLook,
+                        onIconSize = onIconSize,
+                        onMenuHaptic = onMenuHaptic,
+                        onCloseOutside = onCloseOutside,
+                        onQuickNoteInNotes = onQuickNoteInNotes,
                         onSlotClick = onSlotClick,
                         onClearSlot = onClearSlot,
                         onConfig = onConfig,
@@ -370,6 +382,10 @@ private fun ColumnScope.PageHost(
     onMenuText: (Boolean) -> Unit,
     onAnimation: (MenuAnimation) -> Unit,
     onLook: (MenuLook) -> Unit,
+    onIconSize: (Float) -> Unit,
+    onMenuHaptic: (Boolean) -> Unit,
+    onCloseOutside: (Boolean) -> Unit,
+    onQuickNoteInNotes: (Boolean) -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearSlot: (Int) -> Unit,
     onConfig: (String, String) -> Unit,
@@ -416,6 +432,9 @@ private fun ColumnScope.PageHost(
                 onMenuText = onMenuText,
                 onAnimation = onAnimation,
                 onLook = onLook,
+                onIconSize = onIconSize,
+                onMenuHaptic = onMenuHaptic,
+                onCloseOutside = onCloseOutside,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -424,6 +443,7 @@ private fun ColumnScope.PageHost(
                 onTheme = onTheme,
                 onShowTouches = onShowTouches,
                 onConfig = onConfig,
+                onQuickNoteInNotes = onQuickNoteInNotes,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             )

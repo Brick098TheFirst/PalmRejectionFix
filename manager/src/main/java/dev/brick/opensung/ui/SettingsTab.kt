@@ -22,6 +22,7 @@ fun SettingsTab(
     onTheme: (ThemeMode) -> Unit,
     onShowTouches: (Boolean) -> Unit,
     onConfig: (String, String) -> Unit,
+    onQuickNoteInNotes: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -49,12 +50,32 @@ fun SettingsTab(
             )
         }
 
+        // --- notes integration ----------------------------------------------
+        SectionCard(title = "Opensung Notes") {
+            ToggleRow(
+                title = "Quick Note opens Opensung Notes",
+                checked = state.prefs.quickNoteInNotes,
+                onChange = onQuickNoteInNotes,
+                icon = painterResource(R.drawable.ic_pen),
+                detail = "When the notes app is installed, Quick Note starts a fresh note there; otherwise the built-in pen page opens.",
+            )
+            InfoRow(
+                "Notes app",
+                if (state.notesInstalled) "Installed (${dev.brick.opensung.core.OpensungNotes.PACKAGE})"
+                else "Not installed - built-in quick note is used",
+            )
+            Note(
+                "Screen Write and the built-in Quick Note also have a Notes button that hands the " +
+                    "finished page straight into Opensung Notes as a new note."
+            )
+        }
+
         // --- capture service -------------------------------------------------
         SectionCard(title = "Capture tools") {
             NavRow(
                 title = if (state.screenshotService) "System capture connected" else "Root capture fallback",
                 detail = if (state.screenshotService) {
-                    "Smart Select and Screen Write use Android's frame capture; Screenshot uses SystemUI."
+                    "Smart Select and Screen Write use Android's frame capture; Screen Write saves into Pictures/Screenshots and Screenshot uses SystemUI."
                 } else {
                     "The Opensung accessibility service is not connected yet. Captures still work through root screencap."
                 },

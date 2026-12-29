@@ -224,10 +224,13 @@ and slower than the event stream.
 
 | Setting | Choices | What it changes |
 | --- | --- | --- |
-| Shape | **List**, **Ring**, **Grid**, **Strip** | a card with names, a ring of bubbles around the icon, a two-column card of icons, or a single row of icons. The ring grows with the number of entries, and when it would run off the screen it **moves the icon window itself** towards the middle (a 48 dp window clips anything drawn outside it, so the old view-translation only moved the ring) and puts it back when the menu closes |
-| Look | **Dark**, **Light**, **Glass** | what the plates are made of: dark and opaque, light with dark glyphs, or half see-through |
+| Shape | **List**, **Ring**, **Grid**, **Strip**, **Fan** | a card with names, a ring of bubbles around the icon, a two-column card of icons, a single row of icons, or a half-ring of bubbles opening towards the middle of the screen. Bubble layouts grow with the number of entries, and when they would run off the screen they **move the icon window itself** towards the middle and put it back when the menu closes |
+| Look | **Dark**, **Light**, **Glass**, **Black**, **Ocean**, **Paper** | what the plates are made of: dark and opaque, light with dark glyphs, half see-through, pure AMOLED black, deep ocean blue with pale cyan glyphs, or warm cream paper with dark brown glyphs |
 | Labels | on / off | list only: the app's name beside its icon, or the icon alone |
-| Animation | **Scale**, **Fade**, **Slide**, **Drop** | scale springs out of the icon, slide comes from the icon towards the middle, drop settles the last few pixels, fade just appears |
+| Animation | **Scale**, **Fade**, **Slide**, **Drop**, **Pop**, **Spin**, **Flip** | scale springs out of the icon, slide comes from the icon towards the middle, drop settles the last few pixels, fade just appears, pop punches out elastically, spin twirls open, flip turns the card over on its vertical axis |
+| Size | 40–64 dp | the floating icon's diameter; drag, sliders and bubble placement all use the same size |
+| Pen haptics | on / off | a light tick when the pen grabs the icon or picks an entry |
+| Outside tap | close / keep open | whether a pen touch outside the card dismisses it immediately or just restarts the ten-second timer |
 
 **App icons are bare; system actions get a plate.** An app entry is drawn as the app's own
 icon with nothing behind it, because a dark disc under a colourful icon reads as a border.
@@ -323,11 +326,20 @@ be placed on a menu entry or mapped to a pen-button gesture:
   Rectangle, Oval or Lasso, draw the area with the S Pen, then **Copy** the image,
   **Save** it to `Pictures/Opensung`, **Share** it, or **Pin** it as a draggable card
   above other apps.
-* **Screen Write** captures the screen and lets you annotate it with a pressure-aware
-  pen, a translucent highlighter, a stroke-aware eraser and an eyedropper for copying
-  any hex colour. Undo, redo, clear, save and share are in the workspace; fingers do
-  not draw while the pen tools are open.
-* **Quick Note** opens a blank pen page without launching a notes app.
+* **Screen Write** captures the screen full-bleed and lets you write directly on it
+  with a pressure-aware pen, a translucent highlighter, a stroke-aware eraser and an
+  eyedropper. There is no editor frame, card, padding or bevel around the image and
+  the system bars are hidden: just the screenshot, a small tools button, a small
+  close button and a small **Save** button that writes the annotated screenshot to
+  `Pictures/Screenshots` through MediaStore. Undo, redo, clear, share, eyedropper,
+  palette and pen size live in a compact panel that opens on demand. Fingers never
+  draw while the pen tools are open.
+* **Quick Note** is integrated with **Opensung Notes**: when the notes app
+  (`com.neddy.nnotes`) is installed, the action opens a fresh note there straight away;
+  otherwise it opens the built-in blank pen page. The built-in page and Screen Write
+  both have a **Notes** button that hands the finished page to Opensung Notes as a new
+  note through its `com.neddy.nnotes.action.NEW_NOTE` hand-off intent, and Opensung
+  Notes also accepts images shared with `ACTION_SEND`.
 
 Captures use Android's accessibility frame API on Android 11+, falling back to root
 `screencap` on older builds or if the service is not connected. Files are written
@@ -372,9 +384,23 @@ disagree - handy for a game or a drawing app that wants fingers for a minute.
 
 ### When finger input stops coming back
 
-Very rarely the touchscreen stays grabbed after the pen has gone, and the hand stops
-working until something lets go. The daemon has a stale-release safety net for the cases
-it can reason about; for the rest, **Palm -> Finger input does not come back** restarts it.
+Two causes are now handled automatically, without turning the screen off:
+
+* **Android's touch state getting stuck.** Raw `EVIOCGRAB` makes Android's InputReader
+  miss finger-up events while the block is engaged; if a palm or finger was already
+  down when the pen arrived, Android could stay convinced that contact was still down
+  after the pen left, so only the separate pen device worked. Pure touch nodes are now
+  mirrored through a uinput device (the same mechanism combined pen/finger nodes
+  already used): Android only ever sees the mirror, and the filter sends proper slot
+  cancel frames when the block engages. If uinput is unavailable the old grab path
+  remains as a fallback.
+* **A tool bit that stays set.** Some pens/drivers lose the out-of-range report or hold
+  `BTN_TOOL_PEN` after the pen is gone. Polling the kernel bit no longer refreshes the
+  activity timestamp every loop, so the **stale-pen safety release** (`stale_release_ms`,
+  exposed as *Palm -> Stuck-pen safety release*: Auto / 5 s / 15 s / Off) really fires
+  after that much genuine pen silence while the tip is up.
+
+**Palm -> Finger input does not come back** still restarts the daemon as a last resort.
 Killing the process closes the grabbed evdev device, and the kernel releases the grab -
 so the fix needs no protocol, just a restart - and the toast tells you whether it came
 back. `service.sh` starts it again at boot either way.

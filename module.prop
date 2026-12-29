@@ -1,6 +1,6 @@
 id=opensung
 name=Opensung
-version=3.0.0
-versionCode=30000
+version=3.1.0
+versionCode=30100
 author=Brick098TheFirst
-description=Blocks finger input while an S Pen hovers, with a Material 3 pen menu and pen-button swipes. Includes Smart Select (rectangle, oval, lasso; copy, save, share, pin), Screen Write with pressure-aware ink, Quick Note, and per-app exceptions. Restores Samsung-style palm rejection on custom-ROM Galaxy tablets and supports passive EMR and Bluetooth S Pens.
+description=Blocks finger input while an S Pen hovers, with a Material 3 pen menu and pen-button swipes. Fixes stuck fingers with a mirrored touch node and stale-pen safety release. Includes full-screen Screen Write (save to Pictures/Screenshots), Smart Select, Quick Note integrated with Opensung Notes, more menu shapes/looks/animations, and per-app exceptions. Restores Samsung-style palm rejection on custom-ROM Galaxy tablets and supports passive EMR and Bluetooth S Pens.

@@ -8,8 +8,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import dev.brick.opensung.BuildConfig
+import dev.brick.opensung.core.OpensungNotes
 import dev.brick.opensung.core.Screenshot
 import dev.brick.opensung.core.ScreenshotA11yService
+import dev.brick.opensung.core.Store
 import dev.brick.opensung.overlay.HoverService
 import java.io.File
 import java.io.FileOutputStream
@@ -66,6 +68,14 @@ object CaptureWorkspace {
     /** Create a page without a screenshot: handwritten notes live separately from images. */
     fun launchNote(context: Context, onDone: (() -> Unit)? = null) {
         val appContext = context.applicationContext
+        // Default integration: Quick Note is a new note in Opensung Notes when it is
+        // installed. The built-in pen page stays as the fallback (or when turned off).
+        if (Store.load(appContext).quickNoteInNotes && OpensungNotes.isInstalled(appContext)) {
+            if (OpensungNotes.openNewNote(appContext)) {
+                onDone?.invoke()
+                return
+            }
+        }
         if (!capturing.compareAndSet(false, true)) {
             onDone?.invoke()
             return
@@ -94,6 +104,14 @@ object CaptureWorkspace {
             SELECT -> launch(context, SELECT, onDone)
             WRITE -> launch(context, WRITE, onDone)
             NOTE -> launchNote(context, onDone)
+            "notes" -> {
+                if (!OpensungNotes.openNewNote(context)) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context, "Opensung Notes is not installed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                onDone?.invoke()
+            }
             else -> onDone?.invoke()
         }
     }
@@ -137,12 +155,20 @@ object CaptureWorkspace {
         }
     }
 
-    /** Save the rendered image into Pictures/Opensung; no storage permission is needed. */
-    fun save(context: Context, bitmap: Bitmap): Boolean = try {
+    /** Save the rendered image into Pictures/<folder>; no storage permission is needed. */
+    fun save(context: Context, bitmap: Bitmap, folder: String = "Opensung"): Boolean = try {
         val name = "opensung-${
             SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         }.png"
-        Screenshot.publish(context, bitmap, name, folder = "Opensung") != null
+        Screenshot.publish(context, bitmap, name, folder = folder) != null
+    } catch (t: Throwable) {
+        false
+    }
+
+    /** Open the rendered image as a fresh note in Opensung Notes. */
+    fun saveToNotes(context: Context, bitmap: Bitmap): Boolean = try {
+        val image = uri(context, writePng(context, bitmap, "note"))
+        OpensungNotes.openNewNote(context, image, "image/png")
     } catch (t: Throwable) {
         false
     }

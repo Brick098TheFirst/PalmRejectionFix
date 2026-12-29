@@ -136,7 +136,10 @@ class CaptureCanvasView(context: Context) : View(context) {
     // --- geometry -------------------------------------------------------------
     private fun fit(): FloatArray {
         val image = source ?: return floatArrayOf(1f, 0f, 0f)
-        val scale = min(width.toFloat() / image.width, height.toFloat() / image.height)
+        // Cover the whole view edge to edge: Screen Write must have no border or
+        // letterbox around the screenshot, and the capture matches the screen size
+        // in the normal case anyway. Any tiny aspect difference is centre-cropped.
+        val scale = max(width.toFloat() / image.width, height.toFloat() / image.height)
         val ox = (width - image.width * scale) / 2f
         val oy = (height - image.height * scale) / 2f
         return floatArrayOf(scale, ox, oy)

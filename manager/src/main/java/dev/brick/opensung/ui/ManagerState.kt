@@ -28,6 +28,8 @@ data class ManagerState(
      * screen flash and the system's own thumbnail.
      */
     val screenshotService: Boolean = false,
+    /** Opensung Notes is installed, so Quick Note can hand off to it. */
+    val notesInstalled: Boolean = false,
 ) {
     /** One short line, no explanations. */
     fun palmSummary(): String = when {
