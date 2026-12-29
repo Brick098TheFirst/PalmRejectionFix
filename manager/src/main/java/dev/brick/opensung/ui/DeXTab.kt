@@ -46,6 +46,7 @@ fun DeXTab(
     onWallpaper: (String) -> Unit,
     onResetLayout: () -> Unit,
     onFreeform: (Boolean) -> Unit,
+    onRepair: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val prefs = state.prefs
@@ -107,8 +108,8 @@ fun DeXTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (dex.enabled) "Exit restores the Android taskbar, navigation bars and your home app."
-                    else "Hides the Android taskbar and starts the desktop with the floating taskbar.",
+                    if (dex.enabled) "Exit restores the Android taskbar, navigation bars, wallpaper and home app."
+                    else "Uses root to hide the taskbar, enable freeform windows and sync the wallpaper. Your default home is never changed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -139,6 +140,13 @@ fun DeXTab(
                 icon = painterResource(R.drawable.ic_restart),
                 trailing = "Reset",
                 onClick = onResetLayout,
+            )
+            NavRow(
+                title = "Repair Android taskbar & launcher",
+                detail = "Restores the Android taskbar, clears DeX immersive mode and repairs a legacy DeX home.",
+                icon = painterResource(R.drawable.ic_restart),
+                trailing = "Repair",
+                onClick = onRepair,
             )
         }
 

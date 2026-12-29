@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var state by mutableStateOf(ManagerState())
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var screen by mutableStateOf<Screen?>(null)
+    private var dexBusy by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 ManagerScreen(
                     state = state,
+                    dexBusy = dexBusy,
                     actions = ManagerActions(
                         onTogglePalmRejection = ::setPalmRejection,
                         onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
@@ -116,7 +118,14 @@ class MainActivity : ComponentActivity() {
                         onDeXEnter = ::enterDeX,
                         onDeXExit = ::exitDeX,
                         onDeXOpen = ::openDeX,
-                        onDeXWallpaper = { key -> savePrefs(state.prefs.copy(dexWallpaper = key)) },
+                        onDeXWallpaper = { key ->
+                            savePrefs(state.prefs.copy(dexWallpaper = key))
+                            if (state.prefs.dexEnabled) {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    DeXManager.syncSystemWallpaper(this@MainActivity, key, backupFirst = false)
+                                }
+                            }
+                        },
                         onDeXResetLayout = {
                             savePrefs(state.prefs.copy(dexLayoutReady = false, dexGrid = emptyList(), dexPinned = emptyList()))
                         },
@@ -130,6 +139,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
+                        onDeXRepair = ::repairDeX,
                     ),
                 )
 
@@ -199,11 +209,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        runInitialRepair()
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
+    }
+
+    private fun runInitialRepair() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { DeXManager.ensureV5Repair(this@MainActivity) }
+            refresh()
+        }
     }
 
     // --- state ----------------------------------------------------------------
@@ -301,48 +319,85 @@ class MainActivity : ComponentActivity() {
     // --- Opensung DeX ----------------------------------------------------------
 
     private fun enterDeX() {
+        if (dexBusy != null) return
+        dexBusy = "Starting Opensung DeX…"
         lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                val prefs = Store.load(this@MainActivity).copy(dexEnabled = true)
-                DeXManager.enter(this@MainActivity, prefs)
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    val prefs = Store.load(this@MainActivity).copy(dexEnabled = true)
+                    DeXManager.enter(this@MainActivity, prefs)
+                }
+                if (!ok) {
+                    toast("Could not enter Opensung DeX")
+                } else {
+                    DeXService.start(this@MainActivity)
+                    DeXManager.openHome(this@MainActivity)
+                }
+                refresh()
+            } finally {
+                dexBusy = null
             }
-            if (!ok) {
-                toast("Could not enter Opensung DeX")
-            } else {
-                DeXService.start(this@MainActivity)
-                DeXManager.openHome(this@MainActivity)
-            }
-            refresh()
         }
     }
 
     private fun exitDeX() {
+        if (dexBusy != null) return
+        dexBusy = "Exiting Opensung DeX…"
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) { DeXManager.exitAndRestore(this@MainActivity) }
-            refresh()
+            try {
+                withContext(Dispatchers.IO) { DeXManager.exitAndRestore(this@MainActivity) }
+                refresh()
+            } finally {
+                dexBusy = null
+            }
         }
     }
 
     private fun openDeX() {
-        if (state.prefs.dexEnabled) {
-            if (DeXManager.sessionActive) {
-                DeXManager.openHome(this)
-                refresh()
-            } else {
-                lifecycleScope.launch {
-                    val prefs = state.prefs
-                    val ok = withContext(Dispatchers.IO) { DeXManager.applyEnvironment(this@MainActivity, prefs) }
-                    if (ok) {
-                        DeXService.start(this@MainActivity)
-                        DeXManager.openHome(this@MainActivity)
+        if (state.prefs.dexEnabled && DeXManager.sessionActive) {
+            DeXManager.openHome(this)
+            refresh()
+            return
+        }
+        if (dexBusy != null) return
+        dexBusy = "Opening Opensung DeX…"
+        lifecycleScope.launch {
+            try {
+                val prefs = state.prefs.copy(dexEnabled = true)
+                val ok = withContext(Dispatchers.IO) {
+                    if (DeXManager.sessionActive) {
+                        Store.save(this@MainActivity, prefs)
+                        true
+                    } else if (state.prefs.dexEnabled) {
+                        DeXManager.applyEnvironment(this@MainActivity, prefs)
                     } else {
-                        toast("Could not re-open Opensung DeX")
+                        DeXManager.enter(this@MainActivity, prefs)
                     }
-                    refresh()
                 }
+                if (ok) {
+                    DeXService.start(this@MainActivity)
+                    DeXManager.openHome(this@MainActivity)
+                } else {
+                    toast("Could not open Opensung DeX")
+                }
+                refresh()
+            } finally {
+                dexBusy = null
             }
-        } else {
-            enterDeX()
+        }
+    }
+
+    private fun repairDeX() {
+        if (dexBusy != null) return
+        dexBusy = "Repairing Android taskbar…"
+        lifecycleScope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) { DeXManager.repairSystem(this@MainActivity, markUpgrade = true) }
+                toast(if (ok) "Android taskbar and launcher repaired" else "Repair finished with warnings")
+                refresh()
+            } finally {
+                dexBusy = null
+            }
         }
     }
 
@@ -351,6 +406,7 @@ class MainActivity : ComponentActivity() {
         when (slot.type) {
             "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
             "menu" -> HoverService.toggleMenuFrom(this)
+            "dex" -> enterDeX()
             "app", "magnifier", "aircommand" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)

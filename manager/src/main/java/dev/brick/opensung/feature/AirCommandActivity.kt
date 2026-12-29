@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -30,13 +31,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.brick.opensung.MainActivity
 import dev.brick.opensung.R
 import dev.brick.opensung.capture.CaptureWorkspace
@@ -65,6 +72,8 @@ import dev.brick.opensung.ui.OpensungTheme
  */
 class AirCommandActivity : ComponentActivity() {
 
+    private var busy by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -76,6 +85,7 @@ class AirCommandActivity : ComponentActivity() {
             ) {
                 AirCommandScreen(
                     notesInstalled = dev.brick.opensung.core.OpensungNotes.isInstalled(this),
+                    busy = busy,
                     onRun = ::runAndClose,
                     onClose = { finish() },
                 )
@@ -84,6 +94,19 @@ class AirCommandActivity : ComponentActivity() {
     }
 
     private fun runAndClose(slot: Slot) {
+        if (slot.type == "dex") {
+            if (busy) return
+            busy = true
+            Thread {
+                val message = PenButton.performSlot(applicationContext, slot)
+                Handler(Looper.getMainLooper()).post {
+                    busy = false
+                    if (message != null) Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            }.start()
+            return
+        }
         finish()
         // Let this activity leave the screen before a capture tool takes its frame.
         Handler(Looper.getMainLooper()).postDelayed({
@@ -104,6 +127,7 @@ class AirCommandActivity : ComponentActivity() {
             }
         }, 140)
     }
+
 }
 
 private data class Command(
@@ -116,6 +140,7 @@ private data class Command(
 @Composable
 private fun AirCommandScreen(
     notesInstalled: Boolean,
+    busy: Boolean,
     onRun: (Slot) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -249,6 +274,39 @@ private fun AirCommandScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (busy) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+            ),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.38f))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 4.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 4.dp, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Text("Starting Opensung DeX…", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

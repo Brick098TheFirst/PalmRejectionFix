@@ -25,6 +25,37 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 5.0 — Opensung DeX reform
+
+- **Never changes your default home activity.** DeXHome is launched explicitly and is no
+  longer a HOME activity. Home is opened with root/accessibility keys; exiting just
+  restores the taskbar and returns to the existing launcher. Legacy 4.x DeX home changes
+  are detected and repaired automatically.
+- **Root-first DeX.** Enter/exit/repair run as single combined root scripts with a 90 s
+  timeout (fixes "Could not enter DeX" timeouts) and snapshot settings with
+  `settings list` instead of dozens of slow `settings get` calls. Root launches freeform
+  windows, syncs wallpapers, hides/moves the overlay taskbar and intercepts hardware
+  Home/Recents keys via the module-enabled accessibility service.
+- **Android taskbar always comes back.** Exit, one-time v5 repair, a manual *Repair
+  Android taskbar & launcher* button, and every boot force the Lineage
+  `content://lineagesettings/system` `enable_taskbar=1` row plus Android
+  `taskbar_enabled=1` and `taskbar_show_apps_in_app=1`, and clear the DeX
+  `policy_control`. Legacy `dex_env` files are restored before removal.
+- **Wallpapers stay in sync.** Selecting a DeX wallpaper updates the desktop live and
+  through `WallpaperManager` sets the Android system wallpaper (original backed up via
+  root and restored on exit), so it is visible around freeform windows and in Recents.
+- **Taskbar auto-hides in fullscreen.** DeX tracks freeform vs fullscreen launches and the
+  foreground package; the overlay taskbar slides off in fullscreen apps and returns on the
+  desktop, in freeform windows, on Home/Win+Enter, or when a DeX key reveals it.
+- **Windows-style All Apps rework.** Narrow left panel with a search box that is not
+  auto-focused (no surprise keyboard), alphabetical sections, A–Z jump index, arrow-key
+  selection, type-to-search, Enter/Escape and clean single-line right-click actions.
+- **Material 3 loading overlay** with a circular spinner while entering, exiting or
+  repairing DeX; blocks all input until done.
+- **Cleaner UI** with Material 3 Rounded icons (`material-icons-extended`), no dark boxes
+  or outlines around apps, minimal menus, and a simplified DeX manager page with a Repair
+  button.
+
 ## What's new in 4.2
 
 A full overhaul of Opensung DeX after real-device feedback:
@@ -422,10 +453,11 @@ key-event filtering and intercepts these combinations in any app:
 | Win + L | Lock screen |
 | Win + Q or Win + Shift + Q | Exit Opensung DeX |
 
-**Exit & boot.** Exit from the taskbar Exit button, the desktop Exit DeX pill, the notification
+**Exit & boot (5.0).** Exit from the taskbar Exit button, the desktop Exit DeX pill, the notification
 action, the manager DeX page, the Quick Settings tile, or Win+Q / Win+Shift+Q. Exit restores the
-saved settings and home activity, stops the overlay and launches the original launcher explicitly.
-On boot Opensung restores any stale DeX state instead of auto-entering DeX.
+saved settings and wallpaper, stops the overlay and returns to the original launcher (the default
+home is never changed in 5.0). On boot Opensung restores any stale DeX state and taskbar defaults
+instead of auto-entering DeX.
 
 **Compatibility notes.** Taskbar hiding targets the common AOSP/Lineage/Pixel keys listed above;
 some vendor ROMs may ignore a key. Freeform depends on the ROM's windowing support; Opensung
