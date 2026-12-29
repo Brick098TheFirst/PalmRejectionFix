@@ -3,6 +3,8 @@ package dev.brick.opensung.dex
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,24 +44,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
-import dev.brick.opensung.R
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.DeXWallpaper
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.min
 
-/** Full-screen wallpaper for the DeX desktop, built from a Material-style gradient and shapes. */
+/** Wallpaper for the DeX desktop: Material gradient plus soft bloom shapes. */
 @Composable
 fun DeXWallpaperBackground(wallpaper: DeXWallpaper, modifier: Modifier = Modifier) {
     val colors = wallpaper.colors.map { Color(it) }
@@ -61,39 +74,26 @@ fun DeXWallpaperBackground(wallpaper: DeXWallpaper, modifier: Modifier = Modifie
                     end = Offset(size.width, size.height),
                 )
             )
-            // Large soft bloom circles, positioned like a desktop wallpaper rather than a flat fill.
             drawCircle(
                 color = colors[2].copy(alpha = 0.42f),
                 radius = min(size.width, size.height) * 0.52f,
                 center = Offset(size.width * 0.78f, size.height * 0.18f),
             )
             drawCircle(
-                color = colors[3].copy(alpha = 0.28f),
+                color = colors[3].copy(alpha = 0.26f),
                 radius = min(size.width, size.height) * 0.40f,
                 center = Offset(size.width * 0.18f, size.height * 0.86f),
             )
             drawCircle(
-                color = colors[1].copy(alpha = 0.35f),
+                color = colors[1].copy(alpha = 0.34f),
                 radius = min(size.width, size.height) * 0.62f,
                 center = Offset(size.width * 0.10f, size.height * 0.10f),
-            )
-            // Subtle diagonal sheen.
-            drawRect(
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.08f), Color.Transparent, Color.Black.copy(alpha = 0.18f)),
-                    start = Offset(size.width * 0.2f, 0f),
-                    end = Offset(size.width * 0.8f, size.height),
-                )
             )
         }
     }
 }
 
-private fun DrawScope.bloom(x: Float, y: Float, r: Float, color: Color) {
-    drawCircle(color = color, radius = r, center = Offset(x, y))
-}
-
-/** App icon from a [Drawable] rendered once to a bitmap for Compose. */
+/** App icon from a [AppEntry] rendered once to a bitmap and cached. */
 @Composable
 fun DeXAppIcon(entry: AppEntry?, size: Dp, modifier: Modifier = Modifier) {
     val bitmap = remember(entry?.pkg) {
@@ -101,14 +101,7 @@ fun DeXAppIcon(entry: AppEntry?, size: Dp, modifier: Modifier = Modifier) {
     }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape((size.value * 0.24f).dp))
-            .then(
-                if (bitmap == null) {
-                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                } else Modifier
-            ),
+        modifier = modifier.size(size),
     ) {
         if (bitmap != null) {
             Image(
@@ -118,35 +111,120 @@ fun DeXAppIcon(entry: AppEntry?, size: Dp, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Text(
-                text = entry?.label?.firstOrNull()?.uppercase() ?: "?",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            Icon(
+                Icons.Rounded.Apps,
+                contentDescription = entry?.label,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(size * 0.72f),
             )
         }
     }
 }
 
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.consumeUntilRelease(
+    id: androidx.compose.ui.input.pointer.PointerId,
+) {
+    while (true) {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+        val change = event.changes.firstOrNull { it.id == id } ?: return
+        if (!change.pressed) return
+    }
+}
+
 /**
- * Mouse right-click (secondary button) helper. Runs beside clickable/long-click, so a
- * context menu can be opened with a mouse, the S Pen side button or a long press.
+ * Clean tap / long-press / right-click handling for DeX tiles. Uses one gesture detector
+ * so right-click, S Pen side button, long press and normal click never fight each other.
  */
-fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
+fun Modifier.dexClickable(
+    key: Any? = Unit,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    onSecondary: (() -> Unit)? = null,
+): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed) {
+            if (onSecondary != null) onSecondary() else onLongPress?.invoke()
+            consumeUntilRelease(down.id)
+            return@awaitEachGesture
+        }
+        var longPressed = false
+        val start = System.currentTimeMillis()
         while (true) {
-            val event = awaitPointerEvent()
-            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                onClick()
+            val event = if (!longPressed && onLongPress != null) {
+                val remaining = (520L - (System.currentTimeMillis() - start)).coerceAtLeast(1L)
+                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+            } else {
+                awaitPointerEvent()
             }
+            if (event == null) {
+                longPressed = true
+                onLongPress?.invoke()
+                continue
+            }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                change.consume()
+                if (!longPressed) onClick()
+                break
+            }
+            change.consume()
         }
     }
 }
 
-/** Human-readable size label for window hints. */
-fun windowHint(wallpaper: DeXWallpaper): String = when (wallpaper) {
-    DeXWallpaper.DAYLIGHT -> "light"
-    else -> "dark"
+/**
+ * Tap, drag, long-press and right-click for desktop icons. A drag starts as soon as the
+ * pointer passes touch slop, so icons can be dragged into grid cells immediately.
+ */
+fun Modifier.dexIconGestures(
+    key: Any? = Unit,
+    onTap: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: (Offset) -> Unit,
+    onLongPress: () -> Unit,
+    onSecondary: () -> Unit,
+): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed) {
+            onSecondary()
+            consumeUntilRelease(down.id)
+            return@awaitEachGesture
+        }
+        var dragging = false
+        var longPressed = false
+        var total = Offset.Zero
+        val start = System.currentTimeMillis()
+        while (true) {
+            val event = if (!dragging && !longPressed) {
+                val remaining = (520L - (System.currentTimeMillis() - start)).coerceAtLeast(1L)
+                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+            } else {
+                awaitPointerEvent()
+            }
+            if (event == null) {
+                longPressed = true
+                onLongPress()
+                continue
+            }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                change.consume()
+                if (dragging) onDragEnd(total) else if (!longPressed) onTap()
+                break
+            }
+            total += change.position - change.previousPosition
+            if (!dragging && !longPressed && total.getDistance() > viewConfiguration.touchSlop) {
+                dragging = true
+                onDragStart()
+            }
+            if (dragging) onDrag(total)
+            change.consume()
+        }
+    }
 }
 
 @Composable
@@ -163,73 +241,51 @@ fun DeXAppMenu(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(30.dp),
+            shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 6.dp,
-            modifier = Modifier.width(340.dp),
+            tonalElevation = 3.dp,
+            modifier = Modifier.width(280.dp),
         ) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DeXAppIcon(entry = app, size = 52.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            app.label,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            app.pkg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+            Column(Modifier.padding(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    DeXAppIcon(entry = app, size = 38.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        app.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
-                DeXMenuAction(R.drawable.ic_dex, "Open in a window", "Freeform, drag the title bar to move", onOpenWindow)
-                DeXMenuAction(R.drawable.ic_apps, "Open fullscreen", "Fill the whole display", onOpenFullscreen)
-                DeXMenuAction(
-                    R.drawable.ic_pin,
-                    if (pinned) "Unpin from taskbar" else "Pin to taskbar",
-                    "Keep the icon on the DeX taskbar",
-                    onTogglePin,
-                )
-                DeXMenuAction(
-                    R.drawable.ic_apps,
-                    if (onDesktop) "Remove from desktop" else "Add to desktop",
-                    "Place it on the invisible desktop grid",
-                    onToggleDesktop,
-                )
-                DeXMenuAction(R.drawable.ic_settings, "App info", "System app settings", onAppInfo)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                DeXMenuRow(Icons.Rounded.Window, "Open in window", onOpenWindow)
+                DeXMenuRow(Icons.Rounded.Fullscreen, "Open fullscreen", onOpenFullscreen)
+                DeXMenuRow(Icons.Rounded.PushPin, if (pinned) "Unpin from taskbar" else "Pin to taskbar", onTogglePin)
+                DeXMenuRow(Icons.Rounded.DesktopWindows, if (onDesktop) "Remove from desktop" else "Add to desktop", onToggleDesktop)
+                DeXMenuRow(Icons.Rounded.Settings, "App info", onAppInfo)
             }
         }
     }
 }
 
 @Composable
-private fun DeXMenuAction(icon: Int, title: String, detail: String, onClick: () -> Unit) {
+private fun DeXMenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
         ) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -242,67 +298,57 @@ fun DeXWallpaperDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 6.dp,
-            modifier = Modifier.width(520.dp),
+            tonalElevation = 3.dp,
+            modifier = Modifier.width(460.dp),
         ) {
-            Column(Modifier.padding(20.dp)) {
-                Text(
-                    "Desktop wallpaper",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "Eight Material-styled wallpapers for Opensung DeX.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                DeXWallpaper.entries.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        row.forEach { wallpaper ->
-                            val active = wallpaper == current
-                            Surface(
-                                onClick = { onPick(wallpaper) },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(10.dp),
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                Brush.linearGradient(wallpaper.colors.map { Color(it) })
-                                            )
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(wallpaper.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            wallpaper.detail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Wallpaper",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close")
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Spacer(Modifier.height(6.dp))
+                DeXWallpaper.entries.chunked(4).forEach { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    ) {
+                        row.forEach { wallpaper ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .dexClickable(key = wallpaper.key, onClick = { onPick(wallpaper) })
+                                    .padding(4.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Brush.linearGradient(wallpaper.colors.map { Color(it) })),
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    wallpaper.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (wallpaper == current) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -312,46 +358,39 @@ fun DeXWallpaperDialog(
 fun DeXShortcutsDialog(onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 6.dp,
-            modifier = Modifier.width(560.dp),
+            tonalElevation = 3.dp,
+            modifier = Modifier.width(440.dp),
         ) {
             Column(
                 Modifier
-                    .padding(20.dp)
+                    .padding(18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_keyboard), contentDescription = null, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("Keyboard shortcuts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Intercepted globally by the module-enabled accessibility service while DeX mode is on.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Text(
+                        "Keyboard shortcuts",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close")
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                ShortcutLine("Win + Enter", "Home / Opensung DeX desktop")
+                Spacer(Modifier.height(6.dp))
+                ShortcutLine("Win + Enter", "Home")
                 ShortcutLine("Win + Backspace", "Back")
-                ShortcutLine("Win + Tab", "Recent apps")
-                ShortcutLine("Alt + Tab", "Recent apps / switch windows")
-                ShortcutLine("Win + D", "Show the DeX desktop")
-                ShortcutLine("Win + E", "Open the app drawer")
-                ShortcutLine("Win + /  or  F1", "Show this shortcut sheet")
-                ShortcutLine("Win + N", "Notification shade")
-                ShortcutLine("Win + L", "Lock the screen")
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "On the desktop: arrow keys move the selection, Enter opens, Delete removes, Menu/right-click opens app actions, and typing a letter opens search with that letter.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Got it") }
+                ShortcutLine("Win + Tab / Alt + Tab", "Recent apps")
+                ShortcutLine("Win + D", "Desktop")
+                ShortcutLine("Win + E", "All apps")
+                ShortcutLine("Win + / or F1", "Shortcuts")
+                ShortcutLine("Win + N", "Notifications")
+                ShortcutLine("Win + L", "Lock screen")
+                ShortcutLine("Win + Shift + Q", "Exit DeX")
             }
         }
     }
@@ -361,16 +400,19 @@ fun DeXShortcutsDialog(onDismiss: () -> Unit) {
 private fun ShortcutLine(keys: String, action: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(9.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            modifier = Modifier.width(170.dp),
         ) {
             Text(
                 keys,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                maxLines = 1,
             )
         }
         Spacer(Modifier.width(12.dp))

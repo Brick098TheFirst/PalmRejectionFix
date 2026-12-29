@@ -25,6 +25,29 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 4.2
+
+A full overhaul of Opensung DeX after real-device feedback:
+
+- **You can always exit now**: a red **Exit** button on the taskbar, an **Exit DeX** pill on the
+  desktop, an **Exit DeX** action in the notification, the manager's DeX page, the Quick Settings
+  tile, and **Win+Q / Win+Shift+Q**. Exit restores every saved setting, stops the overlay and
+  launches the original launcher explicitly (not just the changed default-home setting).
+- **No auto-enter on boot**: the boot receiver now restores any leftover DeX environment/home
+  and never starts DeX by itself.
+- **Desktop grid starts empty** and is stored as real grid cells (`dexGrid`, empty cells kept).
+  Drag an app onto another cell to move or swap it; right-click/long-press for actions.
+- **Apps actually open**: replaced the competing click/long-press/right-click/drag handlers with one
+  gesture detector, and freeform launch now falls back to a normal launch if the ROM refuses it.
+- **Windows-style All Apps panel**: opens as a narrow left panel above the taskbar instead of a
+  full-screen sheet, and the keyboard no longer pops up automatically. Tap the search field or
+  just type on a hardware keyboard; arrows + Enter and Escape work too.
+- **Cleaner UI**: Material 3 Rounded icons everywhere in DeX (material-icons-extended), no dark
+  boxes/outlines around desktop icons or app tiles, no clutter titles/descriptions, simplified
+  manager DeX page (actions, status, options, wallpaper, shortcuts).
+- **System bars**: taskbar hiding and immersive `policy_control` are applied with quoting; DeX
+  windows hide status/navigation bars. Exit restores them.
+
 ## What's new in 4.1.1
 
 - Fixed LineageOS/AOSP Trebuchet taskbar hiding: Lineage reads `enable_taskbar` from its own
@@ -363,23 +386,26 @@ Opensung DeX turns the tablet into a desktop without needing Samsung's One UI:
 4. Exit DeX from the manager tab, the taskbar power button, the Quick Settings tile, or the
    desktop right-click menu. Every saved setting and the original default launcher are restored.
 
-**Desktop.** `DeXHomeActivity` draws a Material wallpaper, a thin status row, and desktop icons
-on an invisible grid (108 dp cells). Tap opens in a window; drag rearranges and snaps to a slot;
-right-click or long-press opens actions (open window, open fullscreen, pin/unpin taskbar,
-add/remove from desktop, app info). Arrow keys move the selection, Enter opens, Delete removes,
-Menu opens actions, and typing a letter opens search with that letter. A right-click or
-long-press on empty desktop offers the app drawer, wallpaper picker, Opensung Manager and Exit DeX.
+**Desktop.** `DeXHomeActivity` draws a Material wallpaper and an invisible grid of app icons
+(96×104 dp cells). The grid is **empty by default**; add apps from the All Apps panel
+(right-click / long-press → Add to desktop). Positions are stored per cell in `dexGrid`, including
+empty cells. Tap opens in a window; drag moves the icon to the hovered cell (swapping if occupied);
+right-click or long-press opens clean single-line actions (open window, open fullscreen,
+pin/unpin taskbar, add/remove desktop, app info). Arrow keys move the selection, Enter opens,
+Delete removes, Menu opens actions, and typing a letter opens All Apps with that letter. An
+**Exit DeX** pill is always visible at the top right; right-clicking the desktop offers All apps,
+Wallpaper, Opensung Manager and Exit DeX.
 
 **Taskbar.** The overlay taskbar contains the Start/apps button, a Search pill, pinned and recent
 apps (with an active-app dot driven by UsageStats), the clock and date, Wi-Fi and battery
 indicators, Back / Home / Recents navigation buttons and the Exit DeX power button. It remains
 above freeform windows because it is a `TYPE_APPLICATION_OVERLAY` window.
 
-**App drawer & search.** Tapping Start or Search opens `DeXAppDrawerActivity`, a translucent
-Material 3 panel with a focused search field, an adaptive app grid and keyboard support
-(type to filter, arrows + Enter to launch, Escape to close). Right-click or long-press an app
-for the same pin/desktop/fullscreen/app-info actions. Pinned and desktop membership is shown
-with small dots.
+**All Apps & search.** Tapping Start or Search opens `DeXAppDrawerActivity` as a narrow
+Windows-style panel on the left edge (372 dp wide), stopping above the taskbar so neither covers
+the other. The search field is **not auto-focused**, so the keyboard never pops up until you tap
+it; with a hardware keyboard just start typing on the desktop or in the panel. Arrows + Enter
+launch, Escape closes, and right-click / long-press gives the same single-line app actions.
 
 **Keyboard shortcuts while DeX is active.** The module-enabled accessibility service requests
 key-event filtering and intercepts these combinations in any app:
@@ -394,6 +420,12 @@ key-event filtering and intercepts these combinations in any app:
 | Win + / or F1 | Show the shortcut sheet |
 | Win + N | Notification shade |
 | Win + L | Lock screen |
+| Win + Q or Win + Shift + Q | Exit Opensung DeX |
+
+**Exit & boot.** Exit from the taskbar Exit button, the desktop Exit DeX pill, the notification
+action, the manager DeX page, the Quick Settings tile, or Win+Q / Win+Shift+Q. Exit restores the
+saved settings and home activity, stops the overlay and launches the original launcher explicitly.
+On boot Opensung restores any stale DeX state instead of auto-entering DeX.
 
 **Compatibility notes.** Taskbar hiding targets the common AOSP/Lineage/Pixel keys listed above;
 some vendor ROMs may ignore a key. Freeform depends on the ROM's windowing support; Opensung

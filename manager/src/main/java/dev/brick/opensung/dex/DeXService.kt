@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -74,12 +75,12 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_DEX_EXIT) {
-            stopSelf()
+        if (intent?.action == ACTION_DEX_EXIT || intent?.action == ACTION_EXIT_NOW) {
+            if (intent.action == ACTION_EXIT_NOW) exitDeX() else stopSelf()
             return START_NOT_STICKY
         }
         if (taskbarView == null) showTaskbar()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun showTaskbar() {
@@ -194,6 +195,17 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             Intent(this, DeXHomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val exitIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, DeXService::class.java).setAction(ACTION_EXIT_NOW),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val exitAction = Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_power),
+            "Exit DeX",
+            exitIntent,
+        ).build()
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pen)
             .setContentTitle("Opensung DeX")
@@ -201,6 +213,7 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
+            .addAction(exitAction)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -230,6 +243,7 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             private set
 
         const val ACTION_DEX_EXIT = "dev.brick.opensung.action.DEX_EXIT"
+        const val ACTION_EXIT_NOW = "dev.brick.opensung.action.DEX_EXIT_NOW"
         private const val CHANNEL_ID = "opensung_dex"
         private const val NOTIFICATION_ID = 73
 

@@ -4,8 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dev.brick.opensung.core.DeXManager
-import dev.brick.opensung.core.Store
-import dev.brick.opensung.dex.DeXService
 import dev.brick.opensung.overlay.HoverService
 import kotlin.concurrent.thread
 
@@ -22,12 +20,9 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
             return
         }
-        thread(name = "boot-dex") {
-            val prefs = Store.load(context)
-            if (prefs.dexEnabled) {
-                DeXManager.applyEnvironment(context, prefs)
-                if (HoverService.canDraw(context)) DeXService.start(context)
-            }
+        // Never auto-enter DeX on boot: restore any stale DeX environment/launcher.
+        if (action == Intent.ACTION_BOOT_COMPLETED) {
+            thread(name = "boot-dex") { DeXManager.recoverStaleOnBoot(context) }
         }
         if (!HoverService.canDraw(context)) return
         HoverService.start(context)

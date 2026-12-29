@@ -244,8 +244,8 @@ data class Prefs(
     val dexWallpaper: String = "bloom",
     /** packages pinned to the DeX taskbar */
     val dexPinned: List<String> = emptyList(),
-    /** packages placed on the DeX desktop grid, in invisible-grid slot order */
-    val dexDesktop: List<String> = emptyList(),
+    /** packages placed on the DeX desktop grid; "" is an empty grid cell */
+    val dexGrid: List<String> = emptyList(),
     /** true after the first-run desktop and taskbar suggestions were written */
     val dexLayoutReady: Boolean = false,
     /** hide the Android tablet taskbar with settings through the module's root grant */
@@ -337,7 +337,7 @@ object Store {
             .put("dexEnabled", prefs.dexEnabled)
             .put("dexWallpaper", prefs.dexWallpaper)
             .put("dexPinned", JSONArray(prefs.dexPinned))
-            .put("dexDesktop", JSONArray(prefs.dexDesktop))
+            .put("dexGrid", JSONArray(prefs.dexGrid))
             .put("dexLayoutReady", prefs.dexLayoutReady)
             .put("dexHideTaskbar", prefs.dexHideTaskbar)
             .put("dexImmersive", prefs.dexImmersive)
@@ -360,6 +360,17 @@ object Store {
             val value = array.optString(i, "")
             if (value.isNotBlank() && value !in out) out.add(value)
         }
+        return out
+    }
+
+    /** Like [parseList] but keeps empty strings: they are empty cells in the DeX grid. */
+    private fun parseGrid(json: JSONObject, key: String): List<String> {
+        val array = json.optJSONArray(key) ?: return emptyList()
+        val out = ArrayList<String>(array.length())
+        for (i in 0 until array.length()) {
+            out.add(array.optString(i, ""))
+        }
+        while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
         return out
     }
 
@@ -418,7 +429,7 @@ object Store {
             dexEnabled = json.optBoolean("dexEnabled", false),
             dexWallpaper = json.optString("dexWallpaper", "bloom").ifBlank { "bloom" },
             dexPinned = parseList(json, "dexPinned"),
-            dexDesktop = parseList(json, "dexDesktop"),
+            dexGrid = parseGrid(json, "dexGrid"),
             dexLayoutReady = json.optBoolean("dexLayoutReady", false),
             dexHideTaskbar = json.optBoolean("dexHideTaskbar", true),
             dexImmersive = json.optBoolean("dexImmersive", true),

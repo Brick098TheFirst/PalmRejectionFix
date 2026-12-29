@@ -3,43 +3,39 @@ package dev.brick.opensung.dex
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent as AndroidKeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,22 +51,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import dev.brick.opensung.R
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.DeXManager
@@ -82,16 +82,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * The DeX app drawer and search. A translucent Material 3 panel over the desktop or
- * freeform window: type to search, use arrow keys and Enter, click apps to open them in
- * windows, and right-click / long-press for pin, desktop and fullscreen actions.
- */
+/** Windows-style All Apps panel: a narrow left panel above the taskbar, no auto keyboard. */
 class DeXAppDrawerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         val initialQuery = intent?.getStringExtra(EXTRA_QUERY).orEmpty()
         setContent {
             val context = this
@@ -100,7 +101,7 @@ class DeXAppDrawerActivity : ComponentActivity() {
                 mode = prefs.themeMode,
                 palette = prefs.menuLook.takeIf { prefs.appColorTheme },
             ) {
-                DeXAppDrawer(
+                DeXAllAppsPanel(
                     prefs = prefs,
                     initialQuery = initialQuery,
                     onPrefsChange = { next ->
@@ -119,13 +120,21 @@ class DeXAppDrawerActivity : ComponentActivity() {
         recreate()
     }
 
+    override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+        if (event.action == AndroidKeyEvent.ACTION_DOWN && event.keyCode == AndroidKeyEvent.KEYCODE_ESCAPE) {
+            finish()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     companion object {
         const val EXTRA_QUERY = "query"
     }
 }
 
 @Composable
-private fun DeXAppDrawer(
+private fun DeXAllAppsPanel(
     prefs: Prefs,
     initialQuery: String,
     onPrefsChange: (Prefs) -> Unit,
@@ -133,21 +142,20 @@ private fun DeXAppDrawer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
 
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var query by remember { mutableStateOf(initialQuery) }
     var selected by remember { mutableIntStateOf(0) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var fieldFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { runCatching { Apps.launchable(context) }.getOrDefault(emptyList()) }
     }
     LaunchedEffect(Unit) {
-        delay(180)
-        runCatching { focusRequester.requestFocus() }
-        keyboard?.show()
+        delay(150)
+        runCatching { rootFocus.requestFocus() }
     }
 
     val results = remember(apps, query) {
@@ -171,201 +179,196 @@ private fun DeXAppDrawer(
         }
     }
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding()
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Escape -> {
-                        onClose()
-                        true
-                    }
-                    Key.Enter, Key.NumPadEnter -> {
-                        results.getOrNull(selected)?.let { launch(it) }
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        if (results.isNotEmpty()) selected = (selected + 1).coerceAtMost(results.lastIndex)
-                        true
-                    }
-                    Key.DirectionLeft -> {
-                        if (results.isNotEmpty()) selected = (selected - 1).coerceAtLeast(0)
-                        true
-                    }
-                    Key.DirectionDown -> {
-                        if (results.isNotEmpty()) selected = (selected + 4).coerceAtMost(results.lastIndex)
-                        true
-                    }
-                    Key.DirectionUp -> {
-                        if (results.isNotEmpty()) selected = (selected - 4).coerceAtLeast(0)
-                        true
-                    }
-                    else -> false
-                }
-            },
-    ) {
-        // Click outside the panel closes the drawer.
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))) {
+        // Clicking outside the panel closes it; the panel itself sits above.
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable(onClick = onClose)
+                .dexClickable(onClick = onClose)
         )
 
         Surface(
-            shape = RoundedCornerShape(34.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            tonalElevation = 8.dp,
-            shadowElevation = 16.dp,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp,
             modifier = Modifier
-                .widthIn(max = 1040.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-                .heightIn(max = 760.dp),
+                .align(Alignment.CenterStart)
+                .padding(start = 10.dp, top = 12.dp, bottom = 86.dp)
+                .width(372.dp)
+                .fillMaxHeight(),
         ) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Opensung DeX",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            if (query.isBlank()) "All apps · click to open in a window" else "${results.size} result${if (results.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .focusRequester(rootFocus)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        if (fieldFocused) {
+                            if (event.key == Key.Escape) {
+                                onClose()
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+                        when (event.key) {
+                            Key.Escape -> {
+                                onClose()
+                                true
+                            }
+                            Key.Enter, Key.NumPadEnter -> {
+                                results.getOrNull(selected)?.let { launch(it) }
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                if (results.isNotEmpty()) selected = (selected + 1).coerceAtMost(results.lastIndex)
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                if (results.isNotEmpty()) selected = (selected - 1).coerceAtLeast(0)
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (results.isNotEmpty()) selected = (selected + 4).coerceAtMost(results.lastIndex)
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                if (results.isNotEmpty()) selected = (selected - 4).coerceAtLeast(0)
+                                true
+                            }
+                            Key.Backspace -> {
+                                if (query.isNotEmpty()) query = query.dropLast(1)
+                                true
+                            }
+                            else -> {
+                                val cp = event.utf16CodePoint
+                                if (cp in 32..126 && query.length < 40) {
+                                    val ch = cp.toChar()
+                                    if (ch.isLetterOrDigit() || ch == ' ') {
+                                        query += ch
+                                        selected = 0
+                                        true
+                                    } else false
+                                } else false
+                            }
+                        }
                     }
-                    IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close app drawer")
+            ) {
+                // Search field: not focused automatically, so the keyboard never pops up on open.
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Search",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = {
+                                    query = it
+                                    selected = 0
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    results.getOrNull(selected)?.let { launch(it) }
+                                }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { fieldFocused = it.isFocused },
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(17.dp))
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        selected = 0
-                    },
-                    singleLine = true,
-                    placeholder = { Text("Search apps…") },
-                    leadingIcon = {
-                        Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp))
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        results.getOrNull(selected)?.let { launch(it) }
-                    }),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Right-click or hold an app to pin it, add it to the desktop or open it fullscreen. Arrow keys + Enter work with a keyboard.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                )
-                Spacer(Modifier.height(8.dp))
 
                 if (results.isEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                    ) {
-                        Text("No apps match “$query”", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Try a shorter name, or clear the search to see every installed app.",
-                            style = MaterialTheme.typography.bodySmall,
+                            "No apps found",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
                         )
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 112.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        columns = GridCells.Fixed(4),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(results, key = { _, app -> app.pkg }) { index, app ->
                             val active = index == selected
-                            val pinned = app.pkg in prefs.dexPinned
-                            val onDesktop = app.pkg in prefs.dexDesktop
-                            Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                ),
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
-                                    .height(116.dp)
-                                    .combinedClickable(
+                                    .height(86.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                        else Color.Transparent
+                                    )
+                                    .dexClickable(
+                                        key = "${app.pkg}:$index:$query",
                                         onClick = {
                                             selected = index
                                             launch(app)
                                         },
-                                        onLongClick = {
+                                        onLongPress = {
+                                            selected = index
+                                            menuApp = app
+                                        },
+                                        onSecondary = {
                                             selected = index
                                             menuApp = app
                                         },
                                     )
-                                    .onSecondaryClick {
-                                        selected = index
-                                        menuApp = app
-                                    },
+                                    .padding(horizontal = 2.dp),
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                ) {
-                                    Box {
-                                        DeXAppIcon(entry = app, size = 48.dp)
-                                        if (pinned || onDesktop) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
-                                            ) {
-                                                if (pinned) {
-                                                    Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                                                }
-                                                if (onDesktop) {
-                                                    Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(5.dp))
-                                    Text(
-                                        app.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                DeXAppIcon(entry = app, size = 44.dp)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    app.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 12.sp,
+                                )
                             }
                         }
                     }
@@ -378,7 +381,7 @@ private fun DeXAppDrawer(
         DeXAppMenu(
             app = app,
             pinned = app.pkg in prefs.dexPinned,
-            onDesktop = app.pkg in prefs.dexDesktop,
+            onDesktop = app.pkg in prefs.dexGrid,
             onOpenWindow = {
                 menuApp = null
                 launch(app, false)
@@ -394,9 +397,16 @@ private fun DeXAppDrawer(
                 menuApp = null
             },
             onToggleDesktop = {
-                val next = if (app.pkg in prefs.dexDesktop) prefs.dexDesktop - app.pkg
-                else (prefs.dexDesktop + app.pkg).distinct()
-                onPrefsChange(prefs.copy(dexDesktop = next))
+                val grid = prefs.dexGrid.toMutableList()
+                val existing = grid.indexOf(app.pkg)
+                if (existing >= 0) {
+                    grid[existing] = ""
+                    while (grid.isNotEmpty() && grid.last().isEmpty()) grid.removeAt(grid.lastIndex)
+                } else {
+                    val empty = grid.indexOfFirst { it.isEmpty() }
+                    if (empty >= 0) grid[empty] = app.pkg else grid.add(app.pkg)
+                }
+                onPrefsChange(prefs.copy(dexGrid = grid))
                 menuApp = null
             },
             onAppInfo = {

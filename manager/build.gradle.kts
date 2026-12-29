@@ -26,14 +26,15 @@ android {
         minSdk = 29
         targetSdk = 37
         // the workflow passes these from module.prop so app and module never drift
-        versionCode = (project.findProperty("versionCode") as String? ?: "40101").toInt()
-        versionName = project.findProperty("versionName") as String? ?: "4.1.1"
+        versionCode = (project.findProperty("versionCode") as String? ?: "40200").toInt()
+        versionName = project.findProperty("versionName") as String? ?: "4.2.0"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // left unsigned on purpose: CI aligns and signs with apksigner so the
             // signing key never has to live in the repository
         }
@@ -58,6 +59,7 @@ dependencies {
     // AnimatedContent API itself lives in :animation
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.15.0")
     // lifecycleScope + coroutines: explicit, so the build does not depend on what
