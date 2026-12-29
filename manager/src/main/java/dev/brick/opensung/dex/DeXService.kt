@@ -38,10 +38,18 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.brick.opensung.R
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.DeXManager
+import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.Store
 import dev.brick.opensung.ui.OpensungTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
 /**
@@ -57,8 +65,12 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     private val savedStateController = SavedStateRegistryController.create(this)
     private val vmStore = ViewModelStore()
     private var taskbarView: ComposeView? = null
+    private var taskbarParams: WindowManager.LayoutParams? = null
+    private var taskbarHeightPx = 0
+    private var taskbarVisible = true
     private var windowManager: WindowManager? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
@@ -72,6 +84,17 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         startInForeground()
         showTaskbar()
+        // Auto-hide the taskbar when a fullscreen app is in front; show it on the desktop
+        // and while a freeform window is active.
+        serviceScope.launch {
+            while (isActive) {
+                val fg = withContext(Dispatchers.IO) {
+                    runCatching { Foreground.current(this@DeXService) }.getOrNull()
+                }
+                setTaskbarVisible(DeXManager.taskbarShouldShow(this@DeXService, fg))
+                delay(600)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -113,13 +136,20 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                     onOpenDrawer = { DeXManager.openDrawer(context) },
                     onLaunch = { app -> launchApp(app) },
                     onHome = { DeXManager.openHome(context) },
-                    onBack = { runRoot("input keyevent KEYCODE_BACK") },
-                    onRecents = { runRoot("input keyevent KEYCODE_APP_SWITCH") },
+                    onBack = {
+                        DeXManager.requestTaskbarReveal()
+                        runRoot("input keyevent KEYCODE_BACK")
+                    },
+                    onRecents = {
+                        DeXManager.requestTaskbarReveal()
+                        runRoot("input keyevent KEYCODE_APP_SWITCH")
+                    },
                     onExit = { exitDeX() },
                 )
             }
         }
         val heightPx = (74f * resources.displayMetrics.density).toInt()
+        taskbarHeightPx = heightPx
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             heightPx,
@@ -140,11 +170,34 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         try {
             wm.addView(view, params)
             taskbarView = view
+            taskbarParams = params
+            taskbarVisible = true
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         } catch (t: Throwable) {
             stopSelf()
         }
+    }
+
+    private fun setTaskbarVisible(visible: Boolean) {
+        val view = taskbarView ?: return
+        val params = taskbarParams ?: return
+        val wm = windowManager ?: return
+        if (visible == taskbarVisible) return
+        if (visible) {
+            params.height = taskbarHeightPx
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        } else {
+            params.height = 1
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        runCatching { wm.updateViewLayout(view, params) }
+        taskbarVisible = visible
     }
 
     private fun launchApp(app: AppEntry) {
@@ -224,6 +277,7 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
 
     override fun onDestroy() {
         isRunning = false
+        serviceScope.cancel()
         taskbarView?.let { view ->
             runCatching { windowManager?.removeViewImmediate(view) }
         }

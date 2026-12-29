@@ -23,9 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -64,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +72,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
+import dev.brick.opensung.core.DeXGrid
 import dev.brick.opensung.core.DeXManager
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Store
@@ -82,7 +82,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Windows-style All Apps panel: a narrow left panel above the taskbar, no auto keyboard. */
+/**
+ * Windows-style All Apps panel: a narrow left panel above the taskbar with a search
+ * field, an alphabetical app list and an A–Z jump index. The search field is not
+ * auto-focused, so the keyboard only opens when the user taps it; hardware keyboards
+ * can type into the panel immediately.
+ */
 class DeXAppDrawerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +119,14 @@ class DeXAppDrawerActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -133,6 +146,11 @@ class DeXAppDrawerActivity : ComponentActivity() {
     }
 }
 
+private sealed interface AppListRow {
+    data class Header(val letter: String) : AppListRow
+    data class App(val entry: AppEntry) : AppListRow
+}
+
 @Composable
 private fun DeXAllAppsPanel(
     prefs: Prefs,
@@ -142,6 +160,7 @@ private fun DeXAllAppsPanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val rootFocus = remember { FocusRequester() }
 
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
@@ -154,7 +173,7 @@ private fun DeXAllAppsPanel(
         apps = withContext(Dispatchers.IO) { runCatching { Apps.launchable(context) }.getOrDefault(emptyList()) }
     }
     LaunchedEffect(Unit) {
-        delay(150)
+        delay(120)
         runCatching { rootFocus.requestFocus() }
     }
 
@@ -163,8 +182,32 @@ private fun DeXAllAppsPanel(
         if (q.isEmpty()) apps
         else apps.filter { it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true) }
     }
+    val rows = remember(results) {
+        val out = ArrayList<AppListRow>()
+        var last = ""
+        for (app in results) {
+            val ch = app.label.firstOrNull()?.uppercaseChar()
+            val letter = if (ch != null && ch in 'A'..'Z') ch.toString() else "#"
+            if (letter != last) {
+                out.add(AppListRow.Header(letter))
+                last = letter
+            }
+            out.add(AppListRow.App(app))
+        }
+        out
+    }
+    val letterIndex = remember(rows) {
+        val map = LinkedHashMap<String, Int>()
+        rows.forEachIndexed { index, row -> if (row is AppListRow.Header) map[row.letter] = index }
+        map
+    }
     LaunchedEffect(results) {
         if (selected >= results.size) selected = (results.size - 1).coerceAtLeast(0)
+    }
+    LaunchedEffect(selected, results) {
+        val pkg = results.getOrNull(selected)?.pkg ?: return@LaunchedEffect
+        val rowIndex = rows.indexOfFirst { it is AppListRow.App && it.entry.pkg == pkg }
+        if (rowIndex >= 0) runCatching { listState.animateScrollToItem(rowIndex) }
     }
 
     fun launch(app: AppEntry, fullscreen: Boolean = false) {
@@ -179,29 +222,29 @@ private fun DeXAllAppsPanel(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))) {
-        // Clicking outside the panel closes it; the panel itself sits above.
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f))) {
+        // Clicking outside the panel closes it.
         Box(
             Modifier
                 .fillMaxSize()
-                .dexClickable(onClick = onClose)
+                .dexClickable(key = "scrim", onClick = onClose)
         )
 
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
+            tonalElevation = 2.dp,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 10.dp, top = 12.dp, bottom = 86.dp)
-                .width(372.dp)
+                .padding(start = 8.dp, top = 10.dp, bottom = 86.dp)
+                .width(396.dp)
                 .fillMaxHeight(),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)
                     .focusRequester(rootFocus)
                     .focusable()
                     .onPreviewKeyEvent { event ->
@@ -222,20 +265,12 @@ private fun DeXAllAppsPanel(
                                 results.getOrNull(selected)?.let { launch(it) }
                                 true
                             }
-                            Key.DirectionRight -> {
+                            Key.DirectionDown, Key.DirectionRight -> {
                                 if (results.isNotEmpty()) selected = (selected + 1).coerceAtMost(results.lastIndex)
                                 true
                             }
-                            Key.DirectionLeft -> {
+                            Key.DirectionUp, Key.DirectionLeft -> {
                                 if (results.isNotEmpty()) selected = (selected - 1).coerceAtLeast(0)
-                                true
-                            }
-                            Key.DirectionDown -> {
-                                if (results.isNotEmpty()) selected = (selected + 4).coerceAtMost(results.lastIndex)
-                                true
-                            }
-                            Key.DirectionUp -> {
-                                if (results.isNotEmpty()) selected = (selected - 4).coerceAtLeast(0)
                                 true
                             }
                             Key.Backspace -> {
@@ -256,11 +291,11 @@ private fun DeXAllAppsPanel(
                         }
                     }
             ) {
-                // Search field: not focused automatically, so the keyboard never pops up on open.
+                // Search field — never auto-focused, so no keyboard pops up on open.
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(21.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -270,13 +305,13 @@ private fun DeXAllAppsPanel(
                             Icons.Rounded.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    "Search",
+                                    "Search apps",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -303,13 +338,13 @@ private fun DeXAllAppsPanel(
                             )
                         }
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(17.dp))
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
                 if (results.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -320,54 +355,106 @@ private fun DeXAllAppsPanel(
                         )
                     }
                 } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(results, key = { _, app -> app.pkg }) { index, app ->
-                            val active = index == selected
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .height(86.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                        else Color.Transparent
-                                    )
-                                    .dexClickable(
-                                        key = "${app.pkg}:$index:$query",
-                                        onClick = {
-                                            selected = index
-                                            launch(app)
-                                        },
-                                        onLongPress = {
-                                            selected = index
-                                            menuApp = app
-                                        },
-                                        onSecondary = {
-                                            selected = index
-                                            menuApp = app
-                                        },
-                                    )
-                                    .padding(horizontal = 2.dp),
-                            ) {
-                                DeXAppIcon(entry = app, size = 44.dp)
-                                Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            items(
+                                items = rows,
+                                key = { row ->
+                                    when (row) {
+                                        is AppListRow.Header -> "h:${row.letter}"
+                                        is AppListRow.App -> "a:${row.entry.pkg}"
+                                    }
+                                },
+                            ) { row ->
+                                when (row) {
+                                    is AppListRow.Header -> {
+                                        Text(
+                                            row.letter,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 3.dp),
+                                        )
+                                    }
+
+                                    is AppListRow.App -> {
+                                        val app = row.entry
+                                        val index = results.indexOfFirst { it.pkg == app.pkg }
+                                        val active = index == selected
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(end = 4.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                                    else Color.Transparent
+                                                )
+                                                .dexClickable(
+                                                    key = "${app.pkg}:$index:$query",
+                                                    onClick = {
+                                                        selected = index
+                                                        launch(app)
+                                                    },
+                                                    onLongPress = {
+                                                        selected = index
+                                                        menuApp = app
+                                                    },
+                                                    onSecondary = {
+                                                        selected = index
+                                                        menuApp = app
+                                                    },
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        ) {
+                                            DeXAppIcon(entry = app, size = 30.dp)
+                                            Spacer(Modifier.width(12.dp))
+                                            Text(
+                                                app.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Windows-style A–Z jump index.
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Top,
+                            modifier = Modifier
+                                .width(22.dp)
+                                .fillMaxHeight()
+                                .padding(top = 4.dp),
+                        ) {
+                            letterIndex.keys.forEach { letter ->
                                 Text(
-                                    app.label,
+                                    letter,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .dexClickable(
+                                            key = "idx:$letter:$query",
+                                            onClick = {
+                                                scope.launch {
+                                                    letterIndex[letter]?.let { listState.animateScrollToItem(it) }
+                                                }
+                                            },
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
                                 )
                             }
                         }
@@ -397,15 +484,8 @@ private fun DeXAllAppsPanel(
                 menuApp = null
             },
             onToggleDesktop = {
-                val grid = prefs.dexGrid.toMutableList()
-                val existing = grid.indexOf(app.pkg)
-                if (existing >= 0) {
-                    grid[existing] = ""
-                    while (grid.isNotEmpty() && grid.last().isEmpty()) grid.removeAt(grid.lastIndex)
-                } else {
-                    val empty = grid.indexOfFirst { it.isEmpty() }
-                    if (empty >= 0) grid[empty] = app.pkg else grid.add(app.pkg)
-                }
+                val grid = if (app.pkg in prefs.dexGrid) DeXGrid.remove(prefs.dexGrid, app.pkg)
+                else DeXGrid.add(prefs.dexGrid, app.pkg)
                 onPrefsChange(prefs.copy(dexGrid = grid))
                 menuApp = null
             },

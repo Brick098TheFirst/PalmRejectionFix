@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- the menu is a launcher: it has to see every installed app to offer it -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Opensung DeX syncs the DeX wallpaper with the system wallpaper. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- which app is in front, for the per-app exceptions: the module grants the
          GET_USAGE_STATS app-op at install time, so there is no prompt -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
@@ -60,25 +62,19 @@
         </provider>
 
         <!--
-          Opensung DeX: the Windows-like desktop. It registers as a HOME activity
-          while DeX mode is on; the manager sets it as default home and restores
-          the previous launcher on exit.
+          Opensung DeX: the Windows-like desktop. It is launched explicitly by root /
+          the manager and never registers as HOME, so entering or exiting DeX never
+          changes the user's default launcher.
         -->
         <activity
             android:name=".dex.DeXHomeActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|keyboard|navigation"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/dex_app_name"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:theme="@style/Theme.Opensung.DeX">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.Opensung.DeX" />
 
         <!-- DeX app drawer and search: a translucent Material 3 panel. -->
         <activity

@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // the workflow passes these from module.prop so app and module never drift
-        versionCode = (project.findProperty("versionCode") as String? ?: "40200").toInt()
-        versionName = project.findProperty("versionName") as String? ?: "4.2.0"
+        versionCode = (project.findProperty("versionCode") as String? ?: "50000").toInt()
+        versionName = project.findProperty("versionName") as String? ?: "5.0.0"
     }
 
     buildTypes {
@@ -65,4 +65,5 @@ dependencies {
     // lifecycleScope + coroutines: explicit, so the build does not depend on what
     // activity-compose happens to pull in
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    testImplementation("junit:junit:4.13.2")
 }

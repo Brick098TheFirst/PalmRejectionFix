@@ -1,6 +1,18 @@
 package dev.brick.opensung.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,6 +107,7 @@ data class ManagerActions(
     val onDeXWallpaper: (String) -> Unit,
     val onDeXResetLayout: () -> Unit,
     val onDeXFreeform: (Boolean) -> Unit,
+    val onDeXRepair: () -> Unit,
 )
 
 /** The seven pages, in the order they appear in the navigation. */
@@ -125,6 +138,7 @@ private enum class Tab(
 fun ManagerScreen(
     state: ManagerState,
     actions: ManagerActions,
+    dexBusy: String? = null,
 ) {
     var index by rememberSaveable { mutableStateOf(0) }
     val selected = Tab.entries[index]
@@ -251,6 +265,54 @@ fun ManagerScreen(
                 }
             }
         }
+        if (dexBusy != null) DeXBusyOverlay(dexBusy)
+    }
+}
+
+/** Blocking Material 3 loading overlay while DeX enters, exits or repairs system state. */
+@Composable
+private fun DeXBusyOverlay(message: String) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.38f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 4.dp,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 34.dp, vertical = 26.dp),
+                ) {
+                    CircularProgressIndicator(
+                        strokeWidth = 4.dp,
+                        modifier = Modifier.size(42.dp),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -304,6 +366,7 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             onWallpaper = actions.onDeXWallpaper,
             onResetLayout = actions.onDeXResetLayout,
             onFreeform = actions.onDeXFreeform,
+            onRepair = actions.onDeXRepair,
             modifier = Modifier.fillMaxSize(),
         )
 

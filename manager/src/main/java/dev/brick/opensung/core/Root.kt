@@ -61,7 +61,8 @@ object Root {
     private var deniedUntil = 0L
 
     /** Run one command in the persistent shell. Caller must not hold [lock]. */
-    fun su(script: String): Result = synchronized(lock) { shellLocked(script, TIMEOUT_S) }
+    fun su(script: String, timeoutS: Long = TIMEOUT_S): Result =
+        synchronized(lock) { shellLocked(script, timeoutS) }
 
     /** Run a command, never throwing: failures come back as a non-zero code. */
     fun run(vararg argv: String): Result {

@@ -52,6 +52,22 @@ class ScreenshotA11yService : AccessibilityService() {
         val meta = event.isMetaPressed
         val alt = event.isAltPressed
         val key = event.keyCode
+        if (key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT) {
+            DeXManager.requestTaskbarReveal()
+            return super.onKeyEvent(event)
+        }
+        when (key) {
+            KeyEvent.KEYCODE_HOME -> {
+                DeXManager.openHome(this)
+                return true
+            }
+            KeyEvent.KEYCODE_APP_SWITCH -> {
+                DeXManager.requestTaskbarReveal()
+                performGlobalAction(GLOBAL_ACTION_RECENTS)
+                return true
+            }
+        }
+        if (meta) DeXManager.requestTaskbarReveal()
         when {
             key == KeyEvent.KEYCODE_F1 -> {
                 showDeXShortcuts()

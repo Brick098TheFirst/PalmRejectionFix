@@ -60,6 +60,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,6 +77,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import dev.brick.opensung.MainActivity
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
+import dev.brick.opensung.core.DeXGrid
 import dev.brick.opensung.core.DeXManager
 import dev.brick.opensung.core.DeXWallpaper
 import dev.brick.opensung.core.Prefs
@@ -190,8 +192,11 @@ class DeXHomeActivity : ComponentActivity() {
                 scope.launch {
                     withContext(Dispatchers.IO) { DeXManager.exitAndRestore(context) }
                     finishAffinity()
-                    startSystemHome()
                 }
+            }
+            fun setWallpaper(key: String) {
+                update { it.copy(dexWallpaper = key) }
+                scope.launch(Dispatchers.IO) { DeXManager.syncSystemWallpaper(context, key, backupFirst = false) }
             }
 
             OpensungTheme(
@@ -207,16 +212,13 @@ class DeXHomeActivity : ComponentActivity() {
                     onLaunch = { app, fullscreen -> launch(app, fullscreen) },
                     onGridChange = { grid -> update { it.copy(dexGrid = grid) } },
                     onPinnedChange = { pinned -> update { it.copy(dexPinned = pinned) } },
-                    onWallpaper = { key -> update { it.copy(dexWallpaper = key) } },
+                    onWallpaper = ::setWallpaper,
                     onOpenManager = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { Store.save(context, prefs) }
-                            startActivity(
-                                Intent(context, MainActivity::class.java).addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                )
+                        startActivity(
+                            Intent(context, MainActivity::class.java).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                             )
-                        }
+                        )
                     },
                     onExit = ::exitDeX,
                 )
@@ -322,6 +324,8 @@ private fun DeXDesktopScreen(
     var draggingSlot by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val focusRequester = remember { FocusRequester() }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val colsForKey = ((screenWidthDp - 28) / 96).coerceAtLeast(1)
 
     LaunchedEffect(showShortcuts) {
         if (!showShortcuts) runCatching { focusRequester.requestFocus() }
@@ -335,27 +339,19 @@ private fun DeXDesktopScreen(
 
     fun moveSlot(from: Int, to: Int) {
         if (from !in prefs.dexGrid.indices || from == to) return
-        val list = prefs.dexGrid.toMutableList()
-        while (list.size <= to) list.add("")
-        val item = list[from]
-        val target = list[to]
-        list[from] = target
-        list[to] = item
-        while (list.isNotEmpty() && list.last().isEmpty()) list.removeAt(list.lastIndex)
+        val item = prefs.dexGrid[from]
+        val list = DeXGrid.move(prefs.dexGrid, from, to)
         selectedSlot = if (to < list.size && list[to] == item) to else -1
         onGridChange(list)
     }
 
     fun removeSlot(index: Int) {
         if (index !in prefs.dexGrid.indices) return
-        val list = prefs.dexGrid.toMutableList()
-        list[index] = ""
-        while (list.isNotEmpty() && list.last().isEmpty()) list.removeAt(list.lastIndex)
         selectedSlot = -1
-        onGridChange(list)
+        onGridChange(DeXGrid.remove(prefs.dexGrid, prefs.dexGrid[index]))
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .focusRequester(focusRequester)
@@ -379,11 +375,11 @@ private fun DeXDesktopScreen(
                         true
                     }
                     Key.DirectionDown -> {
-                        if (grid.isNotEmpty()) selectedSlot = ((selectedSlot.coerceAtLeast(0) + 4) % grid.size)
+                        if (grid.isNotEmpty()) selectedSlot = ((selectedSlot.coerceAtLeast(0) + colsForKey) % grid.size)
                         true
                     }
                     Key.DirectionUp -> {
-                        if (grid.isNotEmpty()) selectedSlot = ((selectedSlot.coerceAtLeast(0) - 4 + grid.size) % grid.size)
+                        if (grid.isNotEmpty()) selectedSlot = ((selectedSlot.coerceAtLeast(0) - colsForKey + grid.size * 2) % grid.size)
                         true
                     }
                     Key.Enter, Key.NumPadEnter -> {
@@ -565,15 +561,8 @@ private fun DeXDesktopScreen(
                     menuApp = null
                 },
                 onToggleDesktop = {
-                    val grid = prefs.dexGrid.toMutableList()
-                    val existing = grid.indexOf(app.pkg)
-                    if (existing >= 0) {
-                        grid[existing] = ""
-                        while (grid.isNotEmpty() && grid.last().isEmpty()) grid.removeAt(grid.lastIndex)
-                    } else {
-                        val empty = grid.indexOfFirst { it.isEmpty() }
-                        if (empty >= 0) grid[empty] = app.pkg else grid.add(app.pkg)
-                    }
+                    val grid = if (app.pkg in prefs.dexGrid) DeXGrid.remove(prefs.dexGrid, app.pkg)
+                    else DeXGrid.add(prefs.dexGrid, app.pkg)
                     onGridChange(grid)
                     menuApp = null
                 },
