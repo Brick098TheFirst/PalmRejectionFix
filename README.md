@@ -25,6 +25,12 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 4.1.1
+
+- Fixed LineageOS/AOSP Trebuchet taskbar hiding: Lineage reads `enable_taskbar` from its own
+  `content://lineagesettings/system` provider, so Opensung now writes and restores that key
+  through `content update`/`insert`/`delete` (as well as the Android system fallback).
+
 ## What's new in 4.1
 
 - **Opensung DeX**: a Material 3 desktop experience in a new manager tab, pen-menu action,
@@ -339,7 +345,9 @@ Opensung DeX turns the tablet into a desktop without needing Samsung's One UI:
 
 1. On entry the manager saves the current values of eight platform settings to
    `/data/adb/opensung/dex_env` and then changes them through the module's root shell:
-   - `settings put system enable_taskbar 0` disables the LineageOS/AOSP Launcher3 tablet taskbar.
+   - `content update --uri content://lineagesettings/system --bind value:s:0 --where "name='enable_taskbar'"`
+     disables the LineageOS/AOSP Trebuchet tablet taskbar (Lineage reads its own `lineagesettings`
+     provider; the manager also writes `system enable_taskbar=0` as a fallback for ROMs that use it).
    - `settings put secure taskbar_enabled 0` disables the system taskbar used by Pixel/Android 13+ builds.
    - `settings put global taskbar_show_apps_in_app 0` removes the Android 13+ app-icon taskbar in apps.
    - `settings put global policy_control immersive.full=*` hides status and navigation bars.

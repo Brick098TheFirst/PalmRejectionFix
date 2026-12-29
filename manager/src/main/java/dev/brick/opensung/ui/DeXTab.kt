@@ -156,7 +156,8 @@ fun DeXTab(
         SectionCard(title = "Live status") {
             InfoRow("DeX mode", if (dex.enabled) "Active" else "Off")
             InfoRow("Android tablet taskbar", dex.taskbarSummary())
-            InfoRow("Lineage enable_taskbar", dex.enableTaskbar)
+            InfoRow("Lineage enable_taskbar", dex.lineageTaskbar)
+            InfoRow("AOSP system enable_taskbar", dex.enableTaskbar)
             InfoRow("Secure taskbar_enabled", dex.secureTaskbarEnabled)
             InfoRow("Taskbar apps in apps", dex.taskbarAppsInApp)
             InfoRow("Freeform windows", dex.freeformSummary())
@@ -303,7 +304,10 @@ fun DeXTab(
             Note(
                 "On entry, Opensung saves the current values to /data/adb/opensung/dex_env and then applies these through the module's root shell:"
             )
-            InfoRow("LineageOS / AOSP Launcher3", "settings put system enable_taskbar 0 — disables the tablet taskbar toggle in Launcher3.")
+            InfoRow(
+                "LineageOS / AOSP Trebuchet",
+                "content update --uri content://lineagesettings/system … enable_taskbar=0 (Lineage reads its own lineagesettings provider, not Android's system table).",
+            )
             InfoRow("Pixel / Android 13+", "settings put secure taskbar_enabled 0 — turns off the system taskbar globally.")
             InfoRow("Taskbar app icons", "settings put global taskbar_show_apps_in_app 0 — removes the Android 13+ app-icon taskbar in apps.")
             InfoRow("System bars", "settings put global policy_control immersive.full=* — hides status and navigation bars while DeX is active.")

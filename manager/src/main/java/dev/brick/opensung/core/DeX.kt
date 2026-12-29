@@ -64,6 +64,7 @@ enum class DeXWallpaper(
 data class DeXStatus(
     val enabled: Boolean = false,
     val taskbarHidden: Boolean = false,
+    val lineageTaskbar: String = "?",
     val enableTaskbar: String = "?",
     val secureTaskbarEnabled: String = "?",
     val taskbarAppsInApp: String = "?",
@@ -186,6 +187,14 @@ object DeXManager {
               done
               home=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)
               printf 'home|-|%s\n' "${'$'}home" >> "${'$'}ENVF"
+              lv=${'$'}(content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)
+              printf 'lineage|enable_taskbar|%s\n' "${'$'}lv" >> "${'$'}ENVF"
+            fi
+            # LineageOS / AOSP Trebuchet reads this from its own provider (lineagesettings),
+            # not from Android's system table: disable it there first.
+            content update --uri content://lineagesettings/system --bind value:s:0 --where "name='enable_taskbar'" >/dev/null 2>&1 || true
+            if ! content query --uri content://lineagesettings/system --projection name --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
+              content insert --uri content://lineagesettings/system --bind name:s:enable_taskbar --bind value:s:0 >/dev/null 2>&1 || true
             fi
             settings put system enable_taskbar 0 2>/dev/null || true
             settings put secure taskbar_enabled 0 2>/dev/null || true
@@ -209,6 +218,15 @@ object DeXManager {
             if [ "${'$'}type" = "home" ]; then
               if [ -n "${'$'}val" ] && [ "${'$'}val" != "null" ] && [ "${'$'}val" != "$HOME_COMPONENT" ]; then
                 cmd package set-home-activity "${'$'}val" >/dev/null 2>&1 || cmd package set-home-activity --user 0 "${'$'}val" >/dev/null 2>&1 || true
+              fi
+            elif [ "${'$'}type" = "lineage" ]; then
+              if [ -z "${'$'}val" ] || [ "${'$'}val" = "null" ]; then
+                content delete --uri content://lineagesettings/system --where "name='${'$'}key'" >/dev/null 2>&1 || true
+              else
+                content update --uri content://lineagesettings/system --bind value:s:"${'$'}val" --where "name='${'$'}key'" >/dev/null 2>&1 || true
+                if ! content query --uri content://lineagesettings/system --projection name --where "name='${'$'}key'" 2>/dev/null | grep -q "${'$'}key"; then
+                  content insert --uri content://lineagesettings/system --bind name:s:"${'$'}key" --bind value:s:"${'$'}val" >/dev/null 2>&1 || true
+                fi
               fi
             elif [ -n "${'$'}key" ]; then
               if [ -z "${'$'}val" ] || [ "${'$'}val" = "null" ]; then
@@ -256,6 +274,7 @@ object DeXManager {
     /** Read the current taskbar/freeform/home settings. Off the main thread. */
     fun status(prefs: Prefs): DeXStatus {
         val script = """
+            echo "lineage_taskbar=${'$'}(content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)"
             echo "enable_taskbar=${'$'}(settings get system enable_taskbar 2>/dev/null)"
             echo "taskbar_enabled=${'$'}(settings get secure taskbar_enabled 2>/dev/null)"
             echo "taskbar_apps=${'$'}(settings get global taskbar_show_apps_in_app 2>/dev/null)"
@@ -270,12 +289,14 @@ object DeXManager {
             val i = line.indexOf('=')
             if (i <= 0) null else line.substring(0, i) to line.substring(i + 1).trim()
         }.toMap()
+        val lineageTaskbar = map["lineage_taskbar"].orEmpty()
         val enableTaskbar = map["enable_taskbar"] ?: "?"
         val secureTaskbar = map["taskbar_enabled"] ?: "?"
         val home = map["home"].orEmpty()
         return DeXStatus(
             enabled = prefs.dexEnabled,
-            taskbarHidden = enableTaskbar == "0" || secureTaskbar == "0",
+            taskbarHidden = lineageTaskbar == "0" || enableTaskbar == "0" || secureTaskbar == "0",
+            lineageTaskbar = lineageTaskbar.ifBlank { "absent" },
             enableTaskbar = enableTaskbar,
             secureTaskbarEnabled = secureTaskbar,
             taskbarAppsInApp = map["taskbar_apps"] ?: "?",
