@@ -108,7 +108,7 @@ class ScreenshotA11yService : AccessibilityService() {
                 return true
             }
             meta && key == KeyEvent.KEYCODE_Q -> {
-                thread(name = "dex-exit-shortcut") { DeXManager.exitAndRestore(this) }
+                DeXManager.startExitFlow(this)
                 return true
             }
         }

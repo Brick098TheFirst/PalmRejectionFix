@@ -25,6 +25,32 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 5.0.1
+
+- **Android wallpaper is never changed again.** Removed all `DeXWallpaperSync.sync` /
+  `WallpaperManager.setBitmap` calls and SET_WALLPAPER usage from normal DeX entry/exit;
+  the DeX wallpaper is drawn only inside Opensung DeX (desktop and behind freeform windows).
+  If 5.0 left `/data/adb/opensung/dex_wallpaper_backup.png`, the one-time v6 migration
+  restores it and deletes the file.
+- **Every exit path shows the blocking Material 3 loading screen.** New `DeXExitActivity`
+  (full-screen spinner, back/outside taps blocked) is used by the taskbar Exit button,
+  desktop Exit DeX pill, notification Exit action, Quick Settings tile and Win+Q /
+  Win+Shift+Q. The taskbar overlay is removed first, then exit restores settings and HOME.
+  Manager exit keeps its own blocking spinner.
+- **All Apps is now a Windows Start-style panel**: thin left rail (All apps mark, Settings,
+  Power/Exit DeX), top search box, alphabetical letter sections, A–Z jump index, compact
+  single-line rows with no borders/outlines, arrow keys, hardware type-to-search, Enter/Escape
+  and single-line right-click actions.
+- **Apps actually open as desktop windows**: after `am start --windowingMode 5`, DeX reads
+  `dumpsys activity activities` to verify the task's `mode=freeform`; brand-new windows are
+  sized to 66% × 68% and cascaded with `am task resize` so the desktop wallpaper stays
+  visible around them. Launch errors fall back to fullscreen with a clear toast. Freeform
+  settings now stay enabled across boots (`enable_freeform_support`, `force_resizable_activities`),
+  so ROMs that only read them at boot get real windows after the first reboot.
+- **More root robustness**: all root shell commands use absolute `/system/bin/...` paths,
+  a new `.dex_v6` migration flag, task parsing unit tests (`DeXTaskParserTest`) covering
+  dumpsys formats and window bounds, plus the existing grid/script tests.
+
 ## What's new in 5.0 — Opensung DeX reform
 
 - **Never changes your default home activity.** DeXHome is launched explicitly and is no
@@ -41,9 +67,8 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
   `content://lineagesettings/system` `enable_taskbar=1` row plus Android
   `taskbar_enabled=1` and `taskbar_show_apps_in_app=1`, and clear the DeX
   `policy_control`. Legacy `dex_env` files are restored before removal.
-- **Wallpapers stay in sync.** Selecting a DeX wallpaper updates the desktop live and
-  through `WallpaperManager` sets the Android system wallpaper (original backed up via
-  root and restored on exit), so it is visible around freeform windows and in Recents.
+- **Wallpapers (reverted in 5.0.1).** 5.0 briefly copied the DeX wallpaper to the Android
+  system wallpaper; 5.0.1 removed that because it must never change the Android wallpaper.
 - **Taskbar auto-hides in fullscreen.** DeX tracks freeform vs fullscreen launches and the
   foreground package; the overlay taskbar slides off in fullscreen apps and returns on the
   desktop, in freeform windows, on Home/Win+Enter, or when a DeX key reveals it.
