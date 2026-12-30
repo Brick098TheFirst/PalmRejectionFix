@@ -25,6 +25,18 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
+## What's new in 7.1.0
+
+- **Opensung Launcher root grant + hidden Android taskbar.** The module now
+  grants Magisk root policy to the universal Launcher3 port
+  (`com.opensung.launcher` and `.debug`) alongside Opensung Manager, and
+  disables the Android 12L+ / LineageOS tablet taskbar by default at install
+  and boot (`taskbar_enabled=0`, `taskbar_show_apps_in_app=0` and Lineage
+  `enable_taskbar=0`). The normal navigation bar/gesture pill stays.
+- Launcher 1.1.0 hides the taskbar on the home screen even without root and
+  uses the module root grant (when Manager 7.1.0+ is installed) to keep it
+  hidden across apps and reboots.
+
 ## What's new in 7.0.0
 
 - **Immersive guided setup, rebuilt.** Seven full-screen pages with an animated ambient
