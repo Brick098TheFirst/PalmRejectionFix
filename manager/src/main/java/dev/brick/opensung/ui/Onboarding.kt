@@ -105,10 +105,8 @@ fun OnboardingScreen(
     onDone: () -> Unit,
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
-    var direction by rememberSaveable { mutableIntStateOf(1) }
 
     fun go(next: Int) {
-        direction = if (next >= step) 1 else -1
         step = next.coerceIn(0, STEP_COUNT - 1)
     }
 
@@ -141,7 +139,7 @@ fun OnboardingScreen(
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
-                    val dir = if (targetState >= initialState) direction else -direction
+                    val dir = if (targetState > initialState) 1 else -1
                     (slideInHorizontally(tween(320)) { it / 5 * dir } + fadeIn(tween(240))).togetherWith(
                         slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(150))
                     )

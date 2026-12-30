@@ -196,6 +196,13 @@ class EdgeOverlay(
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        // Place it at the saved fraction before the first frame so it never flashes at 0,0.
+        val bounds = screenBounds()
+        val margin = dp(8f)
+        val minY = bounds.top + margin
+        val maxY = (bounds.bottom - h - margin).coerceAtLeast(minY)
+        params.x = if (prefs.edgeSide == "left") 0 else (bounds.width - w).coerceAtLeast(0)
+        params.y = minY + ((maxY - minY) * prefs.edgeYFraction.coerceIn(0f, 1f)).roundToInt()
         if (!safely { wm.addView(view, params) }) return
         handle = view
         handleParams = params
@@ -563,6 +570,13 @@ private fun EdgePanel(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        // Consume taps on the panel background so they do not fall through
+                        // to the scrim behind it and close the panel.
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Vertical))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
