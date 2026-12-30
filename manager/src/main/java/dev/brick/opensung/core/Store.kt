@@ -122,6 +122,10 @@ enum class EdgeTheme(
     MINT("mint", "Mint", 0xF00E2A28, 0xF0194541, 0xFFDDFBF6, 0xFF5EEAD4, true),
     CRIMSON("crimson", "Crimson", 0xF02A0E12, 0xF0481B22, 0xFFFFE0E0, 0xFFFF6B6B, true),
     COFFEE("coffee", "Coffee", 0xF02A1C14, 0xF0442F21, 0xFFF6E7D8, 0xFFD9A066, true),
+    CHERRY("cherry", "Cherry", 0xF02E0E16, 0xF04D1A28, 0xFFFFE0E6, 0xFFFF5C7A, true),
+    SAND("sand", "Sand", 0xF8F2E3CB, 0xF8E6D2AE, 0xFF3B2F1E, 0xFFC28A3D, false),
+    GRAPHITE("graphite", "Graphite", 0xF01F2226, 0xF032363C, 0xFFF3F4F6, 0xFF9CA3AF, true),
+    AURORA("aurora", "Aurora", 0xF00F2E2B, 0xF02D2358, 0xFFE6FFFB, 0xFF5EEAD4, true),
     ;
 
     companion object {

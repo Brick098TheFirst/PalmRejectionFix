@@ -38,8 +38,9 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
   columns; Arc floats bubbles on a rainbow over the pen button.
 - **12 Edge panel shapes** (Grid, Compact, List, Cards, Pills, Dock, Cover, Honeycomb, Strip,
   Column, Circle with paging, Mosaic) applied to both the Tools shortcuts and the Apps page.
-- **17 dedicated Edge themes** (One UI, Glass, AMOLED, Ocean, Sunset, Neon, Forest, Rose,
-  Lavender, Gold, Arctic, Cyberpunk, Midnight, Paper, Mint, Crimson, Coffee) that recolour the
+- **21 dedicated Edge themes** (One UI, Glass, AMOLED, Ocean, Sunset, Neon, Forest, Rose,
+  Lavender, Gold, Arctic, Cyberpunk, Midnight, Paper, Mint, Crimson, Coffee, Cherry, Sand,
+  Graphite, Aurora) that recolour the
   handle, panel gradient, tiles and accents independently from the menu palette. Still 21 menu
   colour themes and 22 entrance animations.
 - **Edge settings actually open the Edge panel.** New **Open Edge panel now** button in the Edge
@@ -366,7 +367,7 @@ The Edge panel is a `TYPE_APPLICATION_OVERLAY` handle drawn by `HoverService` (n
   pen tool, Air Command, Magnifier, opensung Notes new/open, palm toggle, menu action or key).
   **Apps** shows every launchable app; tapping one launches it and closes the panel.
 - **12 Edge shapes** lay out Tools and Apps: Grid, Compact, List, Cards, Pills, Dock, Cover,
-  Honeycomb, Strip, Column, Circle (paged) and Mosaic. **17 Edge themes** recolour the handle,
+  Honeycomb, Strip, Column, Circle (paged) and Mosaic. **21 Edge themes** recolour the handle,
   panel gradient, tiles and accent. The Edge tab and onboarding show a live animated preview
   with a miniature of the selected shape/theme, and **Open Edge panel now** launches the real
   overlay on screen. The gear inside the panel jumps back to the manager's Edge tab.

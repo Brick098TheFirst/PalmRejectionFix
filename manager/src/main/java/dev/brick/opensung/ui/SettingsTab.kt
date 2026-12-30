@@ -190,7 +190,7 @@ fun SettingsTab(
                     "Note, Air Command, Magnifier, deep Opensung Notes integration, button gestures, " +
                     "driver diagnostics, 16 button themes, 21 colour themes, 22 animations and " +
                     "12 pen menu shapes. Opensung Edge adds an optional Samsung-style side panel " +
-                    "with 12 panel shapes, 17 dedicated Edge themes and configurable shortcuts; " +
+                    "with 12 panel shapes, 21 dedicated Edge themes and configurable shortcuts; " +
                     "the rebuilt immersive setup wizard configures everything with live previews.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),

@@ -3,4 +3,4 @@ name=Opensung Manager
 version=7.0.0
 versionCode=70000
 author=Brick098TheFirst
-description=Opensung Manager 7.0.0: complete S Pen manager for Galaxy tablets with Samsung-style palm rejection, S Pen driver centre, Air Command, Smart Select, Screen Write, Quick Note, Magnifier, deep Opensung Notes integration, 16 button themes, 21 colour themes, 22 animations, 12 pen menu shapes, the optional Samsung-style Edge panel with 12 shapes and 17 dedicated themes, and a rebuilt immersive 7-page setup wizard with live previews. Preferences are local so the boot service never asks for root.
+description=Opensung Manager 7.0.0: complete S Pen manager for Galaxy tablets with Samsung-style palm rejection, S Pen driver centre, Air Command, Smart Select, Screen Write, Quick Note, Magnifier, deep Opensung Notes integration, 16 button themes, 21 colour themes, 22 animations, 12 pen menu shapes, the optional Samsung-style Edge panel with 12 shapes and 21 dedicated themes, and a rebuilt immersive 7-page setup wizard with live previews. Preferences are local so the boot service never asks for root.
