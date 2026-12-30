@@ -113,7 +113,7 @@ object DeXManager {
     /** Legacy home component from 4.x; only used to recognise and undo an old default-home change. */
     const val LEGACY_HOME_COMPONENT = "com.smileyface.opensung/dev.brick.opensung.dex.DeXHomeActivity"
     private const val ENV_FILE = ModuleConfig.STATE_DIR + "/dex_env"
-    private const val UPGRADE_FLAG = ModuleConfig.STATE_DIR + "/.dex_v5"
+    private const val UPGRADE_FLAG = ModuleConfig.STATE_DIR + "/.dex_v6"
     private const val ROOT_TIMEOUT_S = 90L
 
     /** Set while DeX is active so the accessibility service can intercept keyboard shortcuts. */
@@ -130,6 +130,7 @@ object DeXManager {
     private val recent = ArrayDeque<String>()
     private val freeformPackages = HashSet<String>()
     private val stateLock = Any()
+    private var freeformLaunchCount = 0
 
     fun requestTaskbarReveal() {
         revealUntil = SystemClock.uptimeMillis() + 3000L
@@ -198,27 +199,31 @@ object DeXManager {
             [ -z "${'$'}type" ] && continue
             if [ "${'$'}type" = "home" ]; then
               if [ -n "${'$'}val" ] && [ "${'$'}val" != "null" ] && [ "${'$'}val" != "$LEGACY_HOME_COMPONENT" ]; then
-                cmd package set-home-activity "${'$'}val" >/dev/null 2>&1 || cmd package set-home-activity --user 0 "${'$'}val" >/dev/null 2>&1 || true
+                /system/bin/cmd package set-home-activity "${'$'}val" >/dev/null 2>&1 || /system/bin/cmd package set-home-activity --user 0 "${'$'}val" >/dev/null 2>&1 || true
               fi
             elif [ "${'$'}type" = "lineage" ]; then
               case "${'$'}key" in
                 enable_taskbar) [ -z "${'$'}val" ] || [ "${'$'}val" = "null" ] && val=1 ;;
               esac
-              content update --uri content://lineagesettings/system --bind value:s:"${'$'}val" --where "name='${'$'}key'" >/dev/null 2>&1 || true
-              if ! content query --uri content://lineagesettings/system --projection name --where "name='${'$'}key'" 2>/dev/null | grep -q "${'$'}key"; then
-                content insert --uri content://lineagesettings/system --bind name:s:"${'$'}key" --bind value:s:"${'$'}val" >/dev/null 2>&1 || true
+              /system/bin/content update --uri content://lineagesettings/system --bind value:s:"${'$'}val" --where "name='${'$'}key'" >/dev/null 2>&1 || true
+              if ! /system/bin/content query --uri content://lineagesettings/system --projection name --where "name='${'$'}key'" 2>/dev/null | grep -q "${'$'}key"; then
+                /system/bin/content insert --uri content://lineagesettings/system --bind name:s:"${'$'}key" --bind value:s:"${'$'}val" >/dev/null 2>&1 || true
               fi
             elif [ -n "${'$'}key" ]; then
               case "${'$'}key" in
                 enable_taskbar|taskbar_enabled|taskbar_show_apps_in_app)
                   [ -z "${'$'}val" ] || [ "${'$'}val" = "null" ] && val=1
-                  settings put "${'$'}type" "${'$'}key" "${'$'}val" >/dev/null 2>&1 || true
+                  /system/bin/settings put "${'$'}type" "${'$'}key" "${'$'}val" >/dev/null 2>&1 || true
+                  ;;
+                enable_freeform_support|force_resizable_activities)
+                  # Freeform stays enabled across boots; never restore it off.
+                  /system/bin/settings put "${'$'}type" "${'$'}key" 1 >/dev/null 2>&1 || true
                   ;;
                 *)
                   if [ -z "${'$'}val" ] || [ "${'$'}val" = "null" ]; then
-                    settings delete "${'$'}type" "${'$'}key" >/dev/null 2>&1 || true
+                    /system/bin/settings delete "${'$'}type" "${'$'}key" >/dev/null 2>&1 || true
                   else
-                    settings put "${'$'}type" "${'$'}key" "${'$'}val" >/dev/null 2>&1 || true
+                    /system/bin/settings put "${'$'}type" "${'$'}key" "${'$'}val" >/dev/null 2>&1 || true
                   fi
                   ;;
               esac
@@ -229,30 +234,37 @@ object DeXManager {
     """.trimIndent()
 
     private fun forceTaskbarVisible(): String = """
-        content update --uri content://lineagesettings/system --bind value:s:1 --where "name='enable_taskbar'" >/dev/null 2>&1 || true
-        if ! content query --uri content://lineagesettings/system --projection name --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
-          content insert --uri content://lineagesettings/system --bind name:s:enable_taskbar --bind value:s:1 >/dev/null 2>&1 || true
+        /system/bin/content update --uri content://lineagesettings/system --bind value:s:1 --where "name='enable_taskbar'" >/dev/null 2>&1 || true
+        if ! /system/bin/content query --uri content://lineagesettings/system --projection name --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
+          /system/bin/content insert --uri content://lineagesettings/system --bind name:s:enable_taskbar --bind value:s:1 >/dev/null 2>&1 || true
         fi
-        settings put system enable_taskbar 1 >/dev/null 2>&1 || true
-        settings put secure taskbar_enabled 1 >/dev/null 2>&1 || true
-        settings put global taskbar_show_apps_in_app 1 >/dev/null 2>&1 || true
-        settings put secure taskbar_show_apps_in_app 1 >/dev/null 2>&1 || true
+        /system/bin/settings put system enable_taskbar 1 >/dev/null 2>&1 || true
+        /system/bin/settings put secure taskbar_enabled 1 >/dev/null 2>&1 || true
+        /system/bin/settings put global taskbar_show_apps_in_app 1 >/dev/null 2>&1 || true
+        /system/bin/settings put secure taskbar_show_apps_in_app 1 >/dev/null 2>&1 || true
+    """.trimIndent()
+
+    /** Freeform stays enabled across boots so ROMs that read the setting at boot get it. */
+    private fun ensureFreeformEnabled(): String = """
+        /system/bin/settings put global enable_freeform_support 1 >/dev/null 2>&1 || true
+        /system/bin/settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
+        /system/bin/settings put secure force_resizable_activities 1 >/dev/null 2>&1 || true
     """.trimIndent()
 
     private fun clearOurImmersivePolicy(): String = """
-        pc=${'$'}(settings get global policy_control 2>/dev/null)
+        pc=${'$'}(/system/bin/settings get global policy_control 2>/dev/null)
         case "${'$'}pc" in
-          *immersive.full*) settings delete global policy_control >/dev/null 2>&1 || true ;;
+          *immersive.full*) /system/bin/settings delete global policy_control >/dev/null 2>&1 || true ;;
         esac
     """.trimIndent()
 
     private fun fixLegacyHome(otherHome: String): String {
         if (otherHome.isBlank()) return ""
         return """
-            cur=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)
+            cur=${'$'}(/system/bin/cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)
             case "${'$'}cur" in
               *com.smileyface.opensung*|*"No activity"*|"")
-                cmd package set-home-activity '$otherHome' >/dev/null 2>&1 || cmd package set-home-activity --user 0 '$otherHome' >/dev/null 2>&1 || true
+                /system/bin/cmd package set-home-activity '$otherHome' >/dev/null 2>&1 || /system/bin/cmd package set-home-activity --user 0 '$otherHome' >/dev/null 2>&1 || true
                 ;;
             esac
         """.trimIndent()
@@ -263,6 +275,7 @@ object DeXManager {
         shellHeader(),
         restoreBody(),
         forceTaskbarVisible(),
+        ensureFreeformEnabled(),
         clearOurImmersivePolicy(),
         fixLegacyHome(otherHome),
         "echo DEX_REPAIRED",
@@ -284,33 +297,30 @@ object DeXManager {
     private fun applyScript(): String = """
         mkdir -p "${'$'}STATE"
         : > "${'$'}ENVF"
-        settings list system > "${'$'}STATE/.dex_sys" 2>/dev/null
-        settings list secure > "${'$'}STATE/.dex_sec" 2>/dev/null
-        settings list global > "${'$'}STATE/.dex_glob" 2>/dev/null
+        /system/bin/settings list system > "${'$'}STATE/.dex_sys" 2>/dev/null
+        /system/bin/settings list secure > "${'$'}STATE/.dex_sec" 2>/dev/null
+        /system/bin/settings list global > "${'$'}STATE/.dex_glob" 2>/dev/null
         v=${'$'}(grep '^enable_taskbar=' "${'$'}STATE/.dex_sys" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'system|enable_taskbar|%s\n' "${'$'}v" >> "${'$'}ENVF"
         v=${'$'}(grep '^taskbar_enabled=' "${'$'}STATE/.dex_sec" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'secure|taskbar_enabled|%s\n' "${'$'}v" >> "${'$'}ENVF"
         v=${'$'}(grep '^taskbar_show_apps_in_app=' "${'$'}STATE/.dex_glob" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'global|taskbar_show_apps_in_app|%s\n' "${'$'}v" >> "${'$'}ENVF"
         v=${'$'}(grep '^taskbar_show_apps_in_app=' "${'$'}STATE/.dex_sec" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'secure|taskbar_show_apps_in_app|%s\n' "${'$'}v" >> "${'$'}ENVF"
-        v=${'$'}(grep '^enable_freeform_support=' "${'$'}STATE/.dex_glob" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'global|enable_freeform_support|%s\n' "${'$'}v" >> "${'$'}ENVF"
-        v=${'$'}(grep '^force_resizable_activities=' "${'$'}STATE/.dex_glob" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'global|force_resizable_activities|%s\n' "${'$'}v" >> "${'$'}ENVF"
-        v=${'$'}(grep '^force_resizable_activities=' "${'$'}STATE/.dex_sec" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'secure|force_resizable_activities|%s\n' "${'$'}v" >> "${'$'}ENVF"
         v=${'$'}(grep '^policy_control=' "${'$'}STATE/.dex_glob" | head -n 1 | cut -d= -f2-); [ -z "${'$'}v" ] && v=null; printf 'global|policy_control|%s\n' "${'$'}v" >> "${'$'}ENVF"
         rm -f "${'$'}STATE/.dex_sys" "${'$'}STATE/.dex_sec" "${'$'}STATE/.dex_glob"
-        lv=${'$'}(content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)
+        lv=${'$'}(/system/bin/content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)
         [ -z "${'$'}lv" ] && lv=null
         printf 'lineage|enable_taskbar|%s\n' "${'$'}lv" >> "${'$'}ENVF"
-        content update --uri content://lineagesettings/system --bind value:s:0 --where "name='enable_taskbar'" >/dev/null 2>&1 || true
-        if ! content query --uri content://lineagesettings/system --projection name --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
-          content insert --uri content://lineagesettings/system --bind name:s:enable_taskbar --bind value:s:0 >/dev/null 2>&1 || true
+        /system/bin/content update --uri content://lineagesettings/system --bind value:s:0 --where "name='enable_taskbar'" >/dev/null 2>&1 || true
+        if ! /system/bin/content query --uri content://lineagesettings/system --projection name --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
+          /system/bin/content insert --uri content://lineagesettings/system --bind name:s:enable_taskbar --bind value:s:0 >/dev/null 2>&1 || true
         fi
-        settings put system enable_taskbar 0 >/dev/null 2>&1 || true
-        settings put secure taskbar_enabled 0 >/dev/null 2>&1 || true
-        settings put global taskbar_show_apps_in_app 0 >/dev/null 2>&1 || true
-        settings put secure taskbar_show_apps_in_app 0 >/dev/null 2>&1 || true
-        settings put global enable_freeform_support 1 >/dev/null 2>&1 || true
-        settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
-        settings put secure force_resizable_activities 1 >/dev/null 2>&1 || true
-        settings put global policy_control 'immersive.full=*' >/dev/null 2>&1 || true
+        /system/bin/settings put system enable_taskbar 0 >/dev/null 2>&1 || true
+        /system/bin/settings put secure taskbar_enabled 0 >/dev/null 2>&1 || true
+        /system/bin/settings put global taskbar_show_apps_in_app 0 >/dev/null 2>&1 || true
+        /system/bin/settings put secure taskbar_show_apps_in_app 0 >/dev/null 2>&1 || true
+        /system/bin/settings put global enable_freeform_support 1 >/dev/null 2>&1 || true
+        /system/bin/settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
+        /system/bin/settings put secure force_resizable_activities 1 >/dev/null 2>&1 || true
+        /system/bin/settings put global policy_control 'immersive.full=*' >/dev/null 2>&1 || true
         echo DEX_OK
     """.trimIndent()
 
@@ -330,8 +340,8 @@ object DeXManager {
 
     /**
      * Enter DeX: normalise any stale/legacy state first, snapshot the sane baseline,
-     * apply taskbar hiding + freeform + immersive policy, sync wallpaper and mark the
-     * session active. The default home is never changed.
+     * apply taskbar hiding + freeform + immersive policy and mark the session active.
+     * The default home and Android system wallpaper are never changed.
      */
     @Synchronized
     fun enter(context: Context, prefs: Prefs): Boolean {
@@ -348,7 +358,6 @@ object DeXManager {
             freeformPackages.clear()
             recent.clear()
         }
-        DeXWallpaperSync.sync(context, prefs.dexWallpaper, backupFirst = true)
         shortcutsActive = true
         sessionActive = true
         requestTaskbarReveal()
@@ -356,13 +365,14 @@ object DeXManager {
         return true
     }
 
-    /** Exit DeX: restore the snapshot, restore the system wallpaper and mark inactive. */
+    /** Exit DeX: restore the snapshot (and any legacy 5.0 wallpaper backup) and mark inactive. */
     @Synchronized
     fun exit(context: Context): Boolean {
         shortcutsActive = false
         sessionActive = false
         val res = Root.su(exitScript(otherHomeComponent(context)), ROOT_TIMEOUT_S)
-        DeXWallpaperSync.restore(context)
+        // Only restores a backup left by 5.0; 6.x never touches the system wallpaper.
+        DeXWallpaperSync.restoreLegacyBackupIfExists(context)
         Store.save(context, Store.load(context).copy(dexEnabled = false))
         return res.out.contains("DEX_OFF")
     }
@@ -374,7 +384,7 @@ object DeXManager {
         sessionActive = false
         val res = Root.su(repairScript(otherHomeComponent(context)), ROOT_TIMEOUT_S)
         DeXService.stop(context)
-        DeXWallpaperSync.restore(context)
+        DeXWallpaperSync.restoreLegacyBackupIfExists(context)
         runCatching { context.sendBroadcast(Intent(DeXService.ACTION_DEX_EXIT).setPackage(context.packageName)) }
         Store.save(context, Store.load(context).copy(dexEnabled = false))
         if (markUpgrade) Root.su("mkdir -p '${ModuleConfig.STATE_DIR}' && touch '$UPGRADE_FLAG'")
@@ -383,7 +393,7 @@ object DeXManager {
 
     /** One-time v5 migration: fixes the taskbar/home left broken by 4.x builds. */
     @Synchronized
-    fun ensureV5Repair(context: Context) {
+    fun ensureV6Repair(context: Context) {
         if (sessionActive) return
         val done = Root.su("test -f '$UPGRADE_FLAG' && echo yes").out.contains("yes")
         if (!done) repairSystem(context, markUpgrade = true)
@@ -403,10 +413,10 @@ object DeXManager {
             listOf(
                 shellHeader(),
                 """
-                settings put global enable_freeform_support 1 >/dev/null 2>&1 || true
-                settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
-                settings put secure force_resizable_activities 1 >/dev/null 2>&1 || true
-                settings put global policy_control 'immersive.full=*' >/dev/null 2>&1 || true
+                /system/bin/settings put global enable_freeform_support 1 >/dev/null 2>&1 || true
+                /system/bin/settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
+                /system/bin/settings put secure force_resizable_activities 1 >/dev/null 2>&1 || true
+                /system/bin/settings put global policy_control 'immersive.full=*' >/dev/null 2>&1 || true
                 echo DEX_OK
                 """.trimIndent(),
             ).joinToString("\n"),
@@ -415,7 +425,6 @@ object DeXManager {
         if (res.out.contains("DEX_OK")) {
             shortcutsActive = true
             sessionActive = true
-            DeXWallpaperSync.sync(context, prefs.dexWallpaper, backupFirst = true)
             return true
         }
         return false
@@ -424,14 +433,14 @@ object DeXManager {
     /** Read the current taskbar/freeform/home settings. */
     fun status(prefs: Prefs): DeXStatus {
         val script = """
-            echo "lineage_taskbar=${'$'}(content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)"
-            echo "enable_taskbar=${'$'}(settings get system enable_taskbar 2>/dev/null)"
-            echo "taskbar_enabled=${'$'}(settings get secure taskbar_enabled 2>/dev/null)"
-            echo "taskbar_apps=${'$'}(settings get global taskbar_show_apps_in_app 2>/dev/null)"
-            echo "freeform=${'$'}(settings get global enable_freeform_support 2>/dev/null)"
-            echo "resizable=${'$'}(settings get global force_resizable_activities 2>/dev/null)"
-            echo "policy=${'$'}(settings get global policy_control 2>/dev/null)"
-            echo "home=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)"
+            echo "lineage_taskbar=${'$'}(/system/bin/content query --uri content://lineagesettings/system --projection value --where "name='enable_taskbar'" 2>/dev/null | sed -n 's/.*value=//p' | head -n 1)"
+            echo "enable_taskbar=${'$'}(/system/bin/settings get system enable_taskbar 2>/dev/null)"
+            echo "taskbar_enabled=${'$'}(/system/bin/settings get secure taskbar_enabled 2>/dev/null)"
+            echo "taskbar_apps=${'$'}(/system/bin/settings get global taskbar_show_apps_in_app 2>/dev/null)"
+            echo "freeform=${'$'}(/system/bin/settings get global enable_freeform_support 2>/dev/null)"
+            echo "resizable=${'$'}(/system/bin/settings get global force_resizable_activities 2>/dev/null)"
+            echo "policy=${'$'}(/system/bin/settings get global policy_control 2>/dev/null)"
+            echo "home=${'$'}(/system/bin/cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)"
             echo "env=${'$'}(test -f $ENV_FILE && echo 1 || echo 0)"
         """.trimIndent()
         val out = Root.su(script).out
@@ -473,17 +482,33 @@ object DeXManager {
         val prefs = Store.load(context)
         val useFreeform = freeform && prefs.dexFreeform && !fullscreen
         if (useFreeform) {
-            val res = Root.su("am start -f 0x10000000 --windowingMode 5 -n '$comp' 2>&1")
+            val wasFreeform = synchronized(stateLock) { pkg in freeformPackages }
+            val res = Root.su("/system/bin/am start -f 0x10200000 --windowingMode 5 -n '$comp' 2>&1")
             if (res.ok && !amFailed(res.out)) {
-                markFreeform(pkg, true)
+                val (tasks, screen) = queryTasks(pkg)
+                val task = tasks.firstOrNull { it.mode == "freeform" } ?: tasks.firstOrNull()
+                if (task == null) {
+                    // Could not read task info: trust the freeform request.
+                    markFreeform(pkg, true)
+                    recordLaunch(pkg)
+                    return DeXLaunchResult(true, "", freeform = true)
+                }
+                if (task.mode == "freeform" || task.mode.isBlank()) {
+                    markFreeform(pkg, true)
+                    recordLaunch(pkg)
+                    if (!wasFreeform) resizeInitial(task.id, screen.first, screen.second)
+                    return DeXLaunchResult(true, "", freeform = true)
+                }
+                // Android accepted the launch but not the freeform mode (ROM without freeform).
+                markFreeform(pkg, false)
                 recordLaunch(pkg)
-                return DeXLaunchResult(true, "", freeform = true)
+                return DeXLaunchResult(true, "Freeform needs a reboot on this ROM — opened fullscreen", freeform = false)
             }
-            val fallback = Root.su("am start -f 0x10000000 -n '$comp' 2>&1")
+            val fallback = Root.su("/system/bin/am start -f 0x10200000 -n '$comp' 2>&1")
             if (fallback.ok && !amFailed(fallback.out)) {
                 markFreeform(pkg, false)
                 recordLaunch(pkg)
-                return DeXLaunchResult(true, "Opened fullscreen — freeform unavailable", freeform = false)
+                return DeXLaunchResult(true, "Freeform needs a reboot on this ROM — opened fullscreen", freeform = false)
             }
             if (Apps.launch(context, pkg)) {
                 markFreeform(pkg, false)
@@ -492,7 +517,7 @@ object DeXManager {
             }
             return DeXLaunchResult(false, "Could not open $pkg")
         }
-        val res = Root.su("am start -f 0x10000000 -n '$comp' 2>&1")
+        val res = Root.su("/system/bin/am start -f 0x10200000 -n '$comp' 2>&1")
         if (res.ok && !amFailed(res.out)) {
             markFreeform(pkg, false)
             recordLaunch(pkg)
@@ -504,6 +529,29 @@ object DeXManager {
             return DeXLaunchResult(true, "", freeform = false)
         }
         return DeXLaunchResult(false, "Could not open $pkg")
+    }
+
+    /**
+     * Read the task id/mode and display size for [pkg] from dumpsys. Task headers look
+     * like: * Task{4a1c2d3 #12 type=standard A=10164:com.example U=0 mode=freeform ...}
+     */
+    private fun queryTasks(pkg: String): Pair<List<DeXTask>, Pair<Int, Int>> {
+        val script = """
+            /system/bin/sleep 0.2 2>/dev/null || true
+            echo DEX_WM
+            /system/bin/wm size 2>/dev/null
+            echo DEX_TASKS
+            /system/bin/dumpsys activity activities 2>/dev/null | grep -E '^[[:space:]]*[*] Task[{]' | grep 'A=[0-9]*:$pkg ' | head -n 12
+        """.trimIndent()
+        return DeXTaskParser.parse(Root.su(script, 30L).out)
+    }
+
+    /** Give a brand-new freeform window a desktop-sized, cascading placement. */
+    private fun resizeInitial(taskId: Int, screenW: Int, screenH: Int) {
+        if (screenW <= 0 || screenH <= 0) return
+        val cascade = synchronized(stateLock) { freeformLaunchCount++ % 5 }
+        val b = DeXTaskParser.initialBounds(screenW, screenH, cascade)
+        Root.su("/system/bin/am task resize $taskId ${b[0]} ${b[1]} ${b[2]} ${b[3]} 2>&1")
     }
 
     private fun amFailed(out: String): Boolean {
@@ -542,16 +590,34 @@ object DeXManager {
         return true
     }
 
-    /** Exit DeX from anywhere: restore settings/wallpaper, stop the overlay and go home. */
+    /** Exit DeX from anywhere: restore settings, stop the overlay and go home. */
     fun exitAndRestore(context: Context) {
         exit(context)
         DeXService.stop(context)
         runCatching { context.sendBroadcast(Intent(DeXService.ACTION_DEX_EXIT).setPackage(context.packageName)) }
-        Root.su("input keyevent KEYCODE_HOME 2>/dev/null || true")
+        Root.su("/system/bin/input keyevent KEYCODE_HOME 2>/dev/null || true")
     }
 
-    /** Sync the Android system wallpaper with the selected DeX wallpaper. */
-    fun syncSystemWallpaper(context: Context, key: String, backupFirst: Boolean = false) {
-        DeXWallpaperSync.sync(context, key, backupFirst)
+    /**
+     * Show the blocking Material 3 loading screen while exiting: hides the taskbar
+     * overlay first, then starts DeXExitActivity which performs the restore and spinner.
+     */
+    fun startExitFlow(context: Context) {
+        DeXService.stop(context)
+        val intent = Intent(context, dev.brick.opensung.dex.DeXExitActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        val started = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            Thread { exitAndRestore(context.applicationContext) }.start()
+        }
     }
+
 }

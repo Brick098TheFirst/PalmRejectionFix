@@ -108,8 +108,8 @@ fun DeXTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (dex.enabled) "Exit restores the Android taskbar, navigation bars, wallpaper and home app."
-                    else "Uses root to hide the taskbar, enable freeform windows and sync the wallpaper. Your default home is never changed.",
+                    if (dex.enabled) "Exit restores the Android taskbar and navigation bars; it never changes your default home or Android wallpaper."
+                    else "Uses root to hide the taskbar and enable freeform windows. Your default home and Android wallpaper are never changed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

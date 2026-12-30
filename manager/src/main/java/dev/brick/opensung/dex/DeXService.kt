@@ -220,10 +220,8 @@ class DeXService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     }
 
     private fun exitDeX() {
-        thread(name = "dex-exit") {
-            DeXManager.exitAndRestore(this)
-            mainHandler.post { stopSelf() }
-        }
+        DeXManager.startExitFlow(this)
+        mainHandler.post { stopSelf() }
     }
 
     private fun startInForeground() {

@@ -1,6 +1,9 @@
 package dev.brick.opensung.dex
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent as AndroidKeyEvent
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,8 +35,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,16 +67,20 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.content.ContextCompat
+import dev.brick.opensung.MainActivity
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.DeXGrid
@@ -90,6 +101,12 @@ import kotlinx.coroutines.withContext
  */
 class DeXAppDrawerActivity : ComponentActivity() {
 
+    private val exitReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == DeXService.ACTION_DEX_EXIT) finishAffinity()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -98,6 +115,12 @@ class DeXAppDrawerActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        ContextCompat.registerReceiver(
+            this,
+            exitReceiver,
+            IntentFilter(DeXService.ACTION_DEX_EXIT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         val initialQuery = intent?.getStringExtra(EXTRA_QUERY).orEmpty()
         setContent {
             val context = this
@@ -112,6 +135,18 @@ class DeXAppDrawerActivity : ComponentActivity() {
                     onPrefsChange = { next ->
                         prefs = next
                         Thread { Store.save(context, next) }.start()
+                    },
+                    onOpenManager = {
+                        startActivity(
+                            Intent(context, MainActivity::class.java).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            )
+                        )
+                        finish()
+                    },
+                    onExitDeX = {
+                        finish()
+                        DeXManager.startExitFlow(context)
                     },
                     onClose = { finish() },
                 )
@@ -131,6 +166,11 @@ class DeXAppDrawerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         recreate()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(exitReceiver) }
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
@@ -156,12 +196,16 @@ private fun DeXAllAppsPanel(
     prefs: Prefs,
     initialQuery: String,
     onPrefsChange: (Prefs) -> Unit,
+    onOpenManager: () -> Unit,
+    onExitDeX: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val rootFocus = remember { FocusRequester() }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val panelWidth = minOf(438, (screenWidthDp * 0.92f).toInt()).coerceAtLeast(300).dp
 
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var query by remember { mutableStateOf(initialQuery) }
@@ -201,6 +245,9 @@ private fun DeXAllAppsPanel(
         rows.forEachIndexed { index, row -> if (row is AppListRow.Header) map[row.letter] = index }
         map
     }
+    val indexByPkg = remember(results) {
+        results.withIndex().associate { (index, app) -> app.pkg to index }
+    }
     LaunchedEffect(results) {
         if (selected >= results.size) selected = (results.size - 1).coerceAtLeast(0)
     }
@@ -238,16 +285,52 @@ private fun DeXAllAppsPanel(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = 8.dp, top = 10.dp, bottom = 86.dp)
-                .width(396.dp)
+                .width(panelWidth)
                 .fillMaxHeight(),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)
-                    .focusRequester(rootFocus)
-                    .focusable()
-                    .onPreviewKeyEvent { event ->
+            Row(Modifier.fillMaxSize()) {
+                // Windows Start-style rail: Settings and Power (Exit DeX).
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(46.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(vertical = 10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Apps,
+                                contentDescription = "All apps",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.weight(1f))
+                    RailButton(Icons.Rounded.Settings, "Opensung Manager", onOpenManager)
+                    Spacer(Modifier.height(8.dp))
+                    RailButton(
+                        Icons.Rounded.PowerSettingsNew,
+                        "Exit Opensung DeX",
+                        onExitDeX,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 8.dp)
+                        .focusRequester(rootFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         if (fieldFocused) {
                             if (event.key == Key.Escape) {
@@ -274,7 +357,10 @@ private fun DeXAllAppsPanel(
                                 true
                             }
                             Key.Backspace -> {
-                                if (query.isNotEmpty()) query = query.dropLast(1)
+                                if (query.isNotEmpty()) {
+                                    query = query.dropLast(1)
+                                    selected = 0
+                                }
                                 true
                             }
                             else -> {
@@ -383,7 +469,7 @@ private fun DeXAllAppsPanel(
 
                                     is AppListRow.App -> {
                                         val app = row.entry
-                                        val index = results.indexOfFirst { it.pkg == app.pkg }
+                                        val index = indexByPkg[app.pkg] ?: 0
                                         val active = index == selected
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -461,6 +547,7 @@ private fun DeXAllAppsPanel(
                     }
                 }
             }
+            }
         }
     }
 
@@ -500,5 +587,24 @@ private fun DeXAllAppsPanel(
             },
             onDismiss = { menuApp = null },
         )
+    }
+}
+
+@Composable
+private fun RailButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Color.Transparent,
+        modifier = Modifier.size(38.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(20.dp))
+        }
     }
 }

@@ -117,7 +117,7 @@ class DeXHomeActivity : ComponentActivity() {
             IntentFilter(DeXService.ACTION_DEX_EXIT),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        if (DeXManager.sessionActive && Store.load(this).dexEnabled) DeXService.start(this)
+        if (DeXManager.sessionActive) DeXService.start(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (showShortcuts) showShortcuts = false
@@ -189,14 +189,10 @@ class DeXHomeActivity : ComponentActivity() {
                 }
             }
             fun exitDeX() {
-                scope.launch {
-                    withContext(Dispatchers.IO) { DeXManager.exitAndRestore(context) }
-                    finishAffinity()
-                }
+                DeXManager.startExitFlow(context)
             }
             fun setWallpaper(key: String) {
                 update { it.copy(dexWallpaper = key) }
-                scope.launch(Dispatchers.IO) { DeXManager.syncSystemWallpaper(context, key, backupFirst = false) }
             }
 
             OpensungTheme(
@@ -250,7 +246,7 @@ class DeXHomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        if (DeXManager.sessionActive && Store.load(this).dexEnabled) DeXService.start(this)
+        if (DeXManager.sessionActive) DeXService.start(this)
     }
 
     override fun onDestroy() {

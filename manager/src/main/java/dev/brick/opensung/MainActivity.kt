@@ -118,14 +118,7 @@ class MainActivity : ComponentActivity() {
                         onDeXEnter = ::enterDeX,
                         onDeXExit = ::exitDeX,
                         onDeXOpen = ::openDeX,
-                        onDeXWallpaper = { key ->
-                            savePrefs(state.prefs.copy(dexWallpaper = key))
-                            if (state.prefs.dexEnabled) {
-                                lifecycleScope.launch(Dispatchers.IO) {
-                                    DeXManager.syncSystemWallpaper(this@MainActivity, key, backupFirst = false)
-                                }
-                            }
-                        },
+                        onDeXWallpaper = { key -> savePrefs(state.prefs.copy(dexWallpaper = key)) },
                         onDeXResetLayout = {
                             savePrefs(state.prefs.copy(dexLayoutReady = false, dexGrid = emptyList(), dexPinned = emptyList()))
                         },
@@ -219,7 +212,7 @@ class MainActivity : ComponentActivity() {
 
     private fun runInitialRepair() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) { DeXManager.ensureV5Repair(this@MainActivity) }
+            withContext(Dispatchers.IO) { DeXManager.ensureV6Repair(this@MainActivity) }
             refresh()
         }
     }
