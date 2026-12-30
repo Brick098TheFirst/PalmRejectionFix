@@ -58,15 +58,9 @@ object PenButton {
 
             // Smart Select / Screen Write / Quick Note share one capture workspace,
             // whether launched from the floating menu or from a pen-button gesture.
-            "select", "write", "note", "notes" -> {
+            "select", "write", "note", "notes", "notesapp" -> {
                 CaptureWorkspace.launch(context, action)
                 null
-            }
-
-            "goodlock" -> if (OpensungGoodLock.launch(context)) {
-                null
-            } else {
-                "Opensung Good Lock is not installed"
             }
 
             "magnifier" -> {

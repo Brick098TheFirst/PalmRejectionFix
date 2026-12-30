@@ -69,13 +69,6 @@ fun ActionPicker(
                     selected = current.type == "magnifier",
                     onClick = { onPick(Slot(type = "magnifier", label = "Magnifier")) },
                 )
-                NavRow(
-                    title = "Opensung Good Lock",
-                    detail = "Open the Samsung Good Lock-style customization suite (QuickStar, NavStar, MultiStar, Sound Assistant).",
-                    icon = painterResource(R.drawable.ic_goodlock),
-                    selected = current.type == "goodlock",
-                    onClick = { onPick(Slot(type = "goodlock", label = "Opensung Good Lock")) },
-                )
             }
 
             SectionCard(title = "Opensung Notes") {
@@ -85,6 +78,13 @@ fun ActionPicker(
                     icon = painterResource(R.drawable.ic_pen),
                     selected = current.type == "notes",
                     onClick = { onPick(Slot(type = "notes", label = "Opensung note")) },
+                )
+                NavRow(
+                    title = "Open Opensung Notes",
+                    detail = "Jump straight into the notes app on your current note and library.",
+                    icon = painterResource(R.drawable.ic_pen),
+                    selected = current.type == "notesapp",
+                    onClick = { onPick(Slot(type = "notesapp", label = "Open Notes")) },
                 )
             }
 

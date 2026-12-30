@@ -500,10 +500,16 @@ class HoverOverlay(private val context: Context) {
             return
         }
         when (prefs.menuLayout) {
-            MenuLayout.RADIAL, MenuLayout.FAN -> showRing(items)
+            MenuLayout.RADIAL, MenuLayout.FAN, MenuLayout.ARC -> showRing(items)
             MenuLayout.GRID -> showCard(items, columns = 2)
             MenuLayout.STRIP -> showCard(items, columns = 0)
             MenuLayout.LIST -> showCard(items, columns = 1)
+            MenuLayout.CARDS -> showCard(items, columns = 2)
+            MenuLayout.COLUMN -> showCard(items, columns = 1)
+            MenuLayout.HONEYCOMB -> showCard(items, columns = 3)
+            MenuLayout.COMPACT -> showCard(items, columns = 3)
+            MenuLayout.DOCK -> showCard(items, columns = 4)
+            MenuLayout.PILLS -> showCard(items, columns = 1)
         }
     }
 
@@ -807,8 +813,9 @@ class HoverOverlay(private val context: Context) {
         menuColumns = columns
         menuRows = items.size
         val card = buildCard(items, columns)
-        val width = when (columns) {
-            0 -> WindowManager.LayoutParams.WRAP_CONTENT
+        val width = when {
+            columns == 0 -> WindowManager.LayoutParams.WRAP_CONTENT
+            prefs.menuLayout == MenuLayout.DOCK -> dp(MENU_WIDTH_DP + 56f)
             else -> dp(MENU_WIDTH_DP)
         }
         val params = WindowManager.LayoutParams(
@@ -853,9 +860,25 @@ class HoverOverlay(private val context: Context) {
         card.post { if (menuView === card && !menuClosing) animateCardIn(card, columns, onLeft) }
     }
 
-    /** Width the card will occupy; the strip has no fixed width. */
-    private fun cardWidth(columns: Int, rows: Int): Int =
-        if (columns == 0) dp(CELL_DP) * rows + dp(12f) else dp(MENU_WIDTH_DP)
+    /** Width the card will occupy; the strip has no fixed width, the dock is wider. */
+    private fun cardWidth(columns: Int, rows: Int): Int = when {
+        columns == 0 -> dp(CELL_DP) * rows + dp(12f)
+        prefs.menuLayout == MenuLayout.DOCK -> dp(MENU_WIDTH_DP + 56f)
+        else -> dp(MENU_WIDTH_DP)
+    }
+
+    /** Number of rows the staggered honeycomb layout needs for [rows] entries. */
+    private fun honeycombRows(rows: Int): Int {
+        var left = rows
+        var count = 0
+        var wide = true
+        while (left > 0) {
+            left -= if (wide) 3 else 2
+            wide = !wide
+            count++
+        }
+        return count.coerceAtLeast(1)
+    }
 
     /**
      * Place the card beside the icon on whichever side has room, and keep it inside the
@@ -881,9 +904,16 @@ class HoverOverlay(private val context: Context) {
             (centreX + size / 2 + gap).coerceAtMost((bounds.width - width - gap).coerceAtLeast(gap))
         }
 
-        val estimated = when (columns) {
-            0 -> dp(CELL_DP) + dp(12f)
-            else -> dp(MENU_ROW_DP) * ((rows + columns - 1) / columns) + dp(12f)
+        val estimated = when (prefs.menuLayout) {
+            MenuLayout.LIST -> dp(MENU_ROW_DP) * rows + dp(12f)
+            MenuLayout.PILLS -> dp(MENU_ROW_DP + 6f) * rows + dp(12f)
+            MenuLayout.CARDS -> dp(84f) * ((rows + 1) / 2) + dp(12f)
+            MenuLayout.COLUMN -> dp(CELL_DP) * rows + dp(12f)
+            MenuLayout.HONEYCOMB -> dp(CELL_DP) * honeycombRows(rows) + dp(12f)
+            MenuLayout.COMPACT -> dp(CELL_DP) * ((rows + 2) / 3) + dp(12f)
+            MenuLayout.DOCK -> dp(CELL_DP) * ((rows + 3) / 4) + dp(12f)
+            MenuLayout.STRIP -> dp(CELL_DP) + dp(12f)
+            else -> dp(CELL_DP) * ((rows + 1) / 2) + dp(12f)
         }
         val minY = bounds.top + dp(8f)
         val maxY = (bounds.bottom - estimated - dp(8f)).coerceAtLeast(minY)
@@ -898,22 +928,153 @@ class HoverOverlay(private val context: Context) {
             background = plate(20f * density)
             elevation = 6f * density
         }
-        when (columns) {
-            1 -> items.forEach { card.addView(buildRow(it)) }
-            2 -> items.chunked(2).forEach { pair ->
-                card.addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
+        fun row(gravity: Int = Gravity.CENTER_HORIZONTAL): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                this.gravity = gravity
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            }
+
+        when (prefs.menuLayout) {
+            MenuLayout.LIST -> items.forEach { card.addView(buildRow(it)) }
+            MenuLayout.PILLS -> items.forEach { card.addView(buildPillRow(it)) }
+            MenuLayout.CARDS -> items.chunked(2).forEach { pair ->
+                card.addView(row().apply {
+                    pair.forEach { addView(buildLabeledCell(it, grow = true)) }
+                    if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                })
+            }
+            MenuLayout.COLUMN -> items.forEach { slot ->
+                card.addView(row().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(buildCell(slot, grow = true))
+                })
+            }
+            MenuLayout.GRID -> items.chunked(2).forEach { pair ->
+                card.addView(row().apply {
                     pair.forEach { addView(buildCell(it, grow = true)) }
                     if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 })
             }
-
-            else -> card.addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
+            MenuLayout.COMPACT -> items.chunked(3).forEach { trio ->
+                card.addView(row().apply { trio.forEach { addView(buildCell(it, grow = false)) } })
+            }
+            MenuLayout.DOCK -> items.chunked(4).forEach { quad ->
+                card.addView(row().apply { quad.forEach { addView(buildCell(it, grow = false)) } })
+            }
+            MenuLayout.HONEYCOMB -> {
+                var index = 0
+                var wide = true
+                while (index < items.size) {
+                    val take = if (wide) 3 else 2
+                    val group = items.subList(index, (index + take).coerceAtMost(items.size))
+                    card.addView(row().apply { group.forEach { addView(buildCell(it, grow = false)) } })
+                    index += take
+                    wide = !wide
+                }
+            }
+            MenuLayout.STRIP -> card.addView(row().apply {
                 items.forEach { addView(buildCell(it, grow = false)) }
             })
+            else -> items.chunked(2).forEach { pair ->
+                card.addView(row().apply {
+                    pair.forEach { addView(buildCell(it, grow = true)) }
+                    if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                })
+            }
         }
         return card
+    }
+
+    /** One labelled tile of the Cards shape: icon above a short name. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildLabeledCell(slot: Slot, grow: Boolean): View {
+        val look = skin()
+        val app = slot.type == "app"
+        val cell = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(CELL_DP), dp(80f), if (grow) 1f else 0f)
+            setPadding(dp(2f), dp(6f), dp(2f), dp(4f))
+            background = RippleDrawable(
+                ColorStateList.valueOf(ripple(look)),
+                rounded(16f * density),
+                null
+            )
+        }
+        val side = dp(if (app) CELL_DP - 18f else 30f)
+        cell.addView(ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(side, side)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(glyph(slot))
+        })
+        if (prefs.menuText) {
+            cell.addView(TextView(context).apply {
+                text = labelFor(slot)
+                setTextColor(look.glyph)
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2f) }
+            })
+        }
+        cell.setOnTouchListener(penOnly { view -> view.performClick() })
+        cell.setOnClickListener { pick(slot) }
+        return cell
+    }
+
+    /** One rounded pill row of the Pills shape: icon and optional name. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildPillRow(slot: Slot): View {
+        val look = skin()
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), 0, dp(14f), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(MENU_ROW_DP)
+            ).apply {
+                setMargins(dp(2f), dp(3f), dp(2f), dp(3f))
+            }
+            val tint = if (prefs.menuLook.dark) 30 else 22
+            val fill = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(MENU_ROW_DP) / 2f
+                setColor(Color.argb(
+                    tint,
+                    Color.red(look.glyph),
+                    Color.green(look.glyph),
+                    Color.blue(look.glyph),
+                ))
+            }
+            background = RippleDrawable(ColorStateList.valueOf(ripple(look)), fill, null)
+        }
+        val icon = ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(glyph(slot))
+        }
+        row.addView(icon)
+        if (prefs.menuText) {
+            row.addView(TextView(context).apply {
+                text = labelFor(slot)
+                setTextColor(look.glyph)
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(12f) }
+            })
+        }
+        row.setOnTouchListener(penOnly { view -> view.performClick() })
+        row.setOnClickListener { pick(slot) }
+        return row
     }
 
     private fun plate(cornerRadius: Float): GradientDrawable = GradientDrawable().apply {
@@ -1388,12 +1549,14 @@ class HoverOverlay(private val context: Context) {
 
             MenuAnimation.ORBIT -> {
                 // Start a third of a turn around the ring and spiral in along the arc.
-                val finalAngle = if (prefs.menuLayout == MenuLayout.FAN) {
-                    val opensLeft = ringCentreX > bounds.width / 2
-                    val centre = if (opensLeft) Math.PI else 0.0
-                    if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
-                } else {
-                    -Math.PI / 2 + index * (2 * Math.PI / count)
+                val finalAngle = when (prefs.menuLayout) {
+                    MenuLayout.FAN -> {
+                        val opensLeft = ringCentreX > bounds.width / 2
+                        val centre = if (opensLeft) Math.PI else 0.0
+                        if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
+                    }
+                    MenuLayout.ARC -> if (count <= 1) -Math.PI / 2 else Math.PI + index * (Math.PI / (count - 1))
+                    else -> -Math.PI / 2 + index * (2 * Math.PI / count)
                 }
                 val startAngle = finalAngle - 1.9
                 val startX = (ringCentreX + ringRadius * cos(startAngle) - size / 2).roundToInt()
@@ -1640,13 +1803,16 @@ class HoverOverlay(private val context: Context) {
     private fun applyRingPosition(index: Int, count: Int, params: WindowManager.LayoutParams) {
         val bounds = screenBounds()
         val size = dp(RING_ITEM_DP)
-        val angle = if (prefs.menuLayout == MenuLayout.FAN) {
-            // Half-ring opening towards the screen interior: right-side icons fan left.
-            val opensLeft = iconCentre().first > bounds.width / 2
-            val centre = if (opensLeft) Math.PI else 0.0
-            if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
-        } else {
-            -Math.PI / 2 + index * (2 * Math.PI / count)
+        val angle = when (prefs.menuLayout) {
+            MenuLayout.FAN -> {
+                // Half-ring opening towards the screen interior: right-side icons fan left.
+                val opensLeft = iconCentre().first > bounds.width / 2
+                val centre = if (opensLeft) Math.PI else 0.0
+                if (count <= 1) centre else centre - Math.PI / 2 + index * (Math.PI / (count - 1))
+            }
+            // Arc: a rainbow over the icon (left -> top -> right).
+            MenuLayout.ARC -> if (count <= 1) -Math.PI / 2 else Math.PI + index * (Math.PI / (count - 1))
+            else -> -Math.PI / 2 + index * (2 * Math.PI / count)
         }
         val cx = ringCentreX + (ringRadius * cos(angle)).roundToInt()
         val cy = ringCentreY + (ringRadius * sin(angle)).roundToInt()
@@ -2095,13 +2261,12 @@ class HoverOverlay(private val context: Context) {
             "select" -> R.drawable.ic_screenshot
             "write" -> R.drawable.ic_touch
             "note" -> R.drawable.ic_pen
-            "notes" -> R.drawable.ic_pen
+            "notes", "notesapp" -> R.drawable.ic_pen
             "palm" -> R.drawable.ic_palm
             "menu" -> R.drawable.ic_apps
             "key" -> R.drawable.ic_keyboard
             "magnifier" -> R.drawable.ic_magnifier
             "aircommand" -> R.drawable.ic_aircommand
-            "goodlock" -> R.drawable.ic_goodlock
             else -> R.drawable.ic_apps
         }
         return context.getDrawable(res)?.mutate()?.apply { setTint(skin().glyph) }
@@ -2115,12 +2280,12 @@ class HoverOverlay(private val context: Context) {
         "write" -> slot.label.ifBlank { "Screen write" }
         "note" -> slot.label.ifBlank { "Quick note" }
         "notes" -> slot.label.ifBlank { "Opensung note" }
+        "notesapp" -> slot.label.ifBlank { "Open Notes" }
         "palm" -> slot.label.ifBlank { "Palm rejection" }
         "menu" -> slot.label.ifBlank { "Pen menu" }
         "key" -> slot.label.ifBlank { "Key" }
         "magnifier" -> slot.label.ifBlank { "Magnifier" }
         "aircommand" -> slot.label.ifBlank { "Air Command" }
-        "goodlock" -> slot.label.ifBlank { "Good Lock" }
         else -> slot.label.ifBlank { slot.type }
     }
 

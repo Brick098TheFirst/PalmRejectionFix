@@ -182,7 +182,7 @@ fun MenuTab(
         }
 
         // --- shape -----------------------------------------------------------
-        SectionCard(title = "Menu shape") {
+        SectionCard(title = "Menu shape • ${MenuLayout.entries.size}") {
             val layouts = MenuLayout.entries
             SelectableTileGrid(
                 items = layouts.map { layout ->
@@ -193,12 +193,14 @@ fun MenuTab(
             if (prefs.menuLayout.hasLabels) {
                 Spacer(Modifier.height(6.dp))
                 ToggleRow(
-                    title = "Show labels",
+                    title = "Show names",
                     checked = prefs.menuText,
                     onChange = onMenuText,
-                    detail = "List only: draw the app name beside each icon.",
+                    detail = "Draw app and action names in ${prefs.menuLayout.title}: beside the icon or under it.",
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            Note("12 menu shapes: cards, grids, bubbles and pill rows. Ring, Fan and Arc use floating bubbles around the pen button; the rest slide out as a card.")
         }
 
         // --- colour themes ---------------------------------------------------
@@ -226,7 +228,7 @@ fun MenuTab(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Note("21 menu colour themes. The selected theme also tints the manager when “Use colour theme in app” is on in Settings.")
+            Note("${MenuLook.entries.size} menu colour themes. The selected theme also tints the manager when “Use colour theme in app” is on in Setup.")
         }
 
         // --- animation -------------------------------------------------------
@@ -366,11 +368,11 @@ private fun slotKind(slot: Slot): String = when (slot.type) {
     "key" -> "system key"
     "screenshot", "select", "write", "note" -> "pen tool"
     "notes" -> "notes app"
+    "notesapp" -> "open notes app"
     "menu" -> "menu action"
     "palm" -> "palm switch"
     "magnifier" -> "screen tool"
     "aircommand" -> "command hub"
-    "goodlock" -> "Good Lock"
     else -> "action"
 }
 
@@ -380,6 +382,13 @@ private fun layoutDetail(layout: MenuLayout): String = when (layout) {
     MenuLayout.GRID -> "Two-column icons"
     MenuLayout.STRIP -> "Single compact row"
     MenuLayout.FAN -> "Half-ring towards the middle"
+    MenuLayout.CARDS -> "Two-column named tiles"
+    MenuLayout.COLUMN -> "Vertical icon column"
+    MenuLayout.HONEYCOMB -> "Staggered 3-2-3 grid"
+    MenuLayout.COMPACT -> "Dense three-column grid"
+    MenuLayout.DOCK -> "Wide four-column dock"
+    MenuLayout.PILLS -> "Rounded named pill rows"
+    MenuLayout.ARC -> "Rainbow arc over the button"
 }
 
 private fun animationShort(animation: MenuAnimation): String = when (animation) {

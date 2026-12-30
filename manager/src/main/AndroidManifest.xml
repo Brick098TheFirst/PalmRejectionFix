@@ -19,8 +19,6 @@
     <queries>
         <package android:name="com.neddy.nnotes" />
         <package android:name="com.neddy.nnotes.debug" />
-        <package android:name="com.opensung.goodlock" />
-        <package android:name="com.opensung.goodlock.debug" />
         <intent>
             <action android:name="com.neddy.nnotes.action.NEW_NOTE" />
         </intent>

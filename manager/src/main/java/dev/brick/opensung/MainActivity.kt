@@ -26,7 +26,6 @@ import dev.brick.opensung.core.Daemon
 import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
-import dev.brick.opensung.core.OpensungGoodLock
 import dev.brick.opensung.core.OpensungNotes
 import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.Prefs
@@ -69,13 +68,19 @@ private sealed interface Screen {
  */
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_TAB = "tab"
+    }
+
     private var state by mutableStateOf(ManagerState())
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var screen by mutableStateOf<Screen?>(null)
+    private var requestedTab by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestedTab = intent?.getStringExtra(EXTRA_TAB)
         setContent {
             OpensungTheme(
                 mode = state.prefs.themeMode,
@@ -89,15 +94,19 @@ class MainActivity : ComponentActivity() {
                         palmEnabled = state.enabled,
                         config = state.config,
                         notesInstalled = state.notesInstalled,
-                        goodLockInstalled = state.goodLockInstalled,
+                        notesVersion = state.notesVersion,
                         onPalmToggle = ::setPalmRejection,
                         onUpdate = { savePrefs(it) },
                         onConfig = ::setConfig,
+                        onOpenNotes = ::openNotes,
+                        onOpenEdgePanel = ::openEdgePanel,
                         onDone = { savePrefs(state.prefs.copy(onboarded = true)) },
                     )
                 } else {
                     ManagerScreen(
                         state = state,
+                        initialTab = requestedTab,
+                        onTabConsumed = { requestedTab = null },
                         actions = ManagerActions(
                             onTogglePalmRejection = ::setPalmRejection,
                             onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
@@ -138,10 +147,13 @@ class MainActivity : ComponentActivity() {
                             onEdgeY = { y -> savePrefs(state.prefs.copy(edgeYFraction = y.coerceIn(0.05f, 0.95f))) },
                             onEdgeHandleSize = { dp -> savePrefs(state.prefs.copy(edgeHandleDp = dp.coerceIn(44f, 84f))) },
                             onEdgeHaptic = { on -> savePrefs(state.prefs.copy(edgeHaptic = on)) },
+                            onEdgeShape = { shape -> savePrefs(state.prefs.copy(edgeShape = shape)) },
+                            onEdgeTheme = { theme -> savePrefs(state.prefs.copy(edgeTheme = theme)) },
                             onEdgeSlotClick = ::openEdgePicker,
                             onEdgeClear = ::clearEdgeSlot,
                             onEdgeReset = { savePrefs(state.prefs.copy(edgeSlots = Prefs.defaultEdgeSlots())) },
-                            onGoodLock = ::openGoodLock,
+                            onOpenEdgePanel = ::openEdgePanel,
+                            onOpenNotes = ::openNotes,
                             onReplaySetup = { savePrefs(state.prefs.copy(onboarded = false)) },
                         ),
                     )
@@ -235,6 +247,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        requestedTab = intent.getStringExtra(EXTRA_TAB)
+    }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -259,7 +277,7 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(
                 this@MainActivity,
                 if (ok) "Palm rejection restarted - fingers should work" else
-                    "Could not restart the daemon - see Settings -> Status",
+                    "Could not restart the daemon - see Advanced -> Setup -> Status",
                 Toast.LENGTH_LONG,
             ).show()
             refresh()
@@ -291,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     appVersion = BuildConfig.VERSION_NAME,
                     screenshotService = if (rootGranted) screenshotService() else ScreenshotA11yService.connected,
                     notesInstalled = OpensungNotes.isInstalled(this@MainActivity),
-                    goodLockInstalled = OpensungGoodLock.isInstalled(this@MainActivity),
+                    notesVersion = OpensungNotes.versionName(this@MainActivity),
                     loaded = true,
                 )
             }
@@ -333,9 +351,9 @@ class MainActivity : ComponentActivity() {
     /** Run an Air Command / Home / Features / Edge tool. */
     private fun runAction(slot: Slot) {
         when (slot.type) {
-            "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
+            "select", "write", "note", "notes", "notesapp" -> CaptureWorkspace.launch(this, slot)
             "menu" -> HoverService.toggleMenuFrom(this)
-            "app", "magnifier", "aircommand", "goodlock" -> {
+            "app", "magnifier", "aircommand" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
             }
@@ -376,10 +394,25 @@ class MainActivity : ComponentActivity() {
         loadApps()
     }
 
-    private fun openGoodLock() {
-        if (!OpensungGoodLock.launch(this)) {
-            toast("Opensung Good Lock is not installed")
+    /** Show the real Edge panel overlay from the manager's Edge tab. */
+    private fun openEdgePanel() {
+        if (!HoverService.canDraw(this)) {
+            requestOverlay()
+            return
         }
+        if (!state.prefs.edgeEnabled) {
+            savePrefs(state.prefs.copy(edgeEnabled = true))
+        }
+        HoverService.openEdge(this)
+    }
+
+    /** Open opensung Notes; if it is not installed, open its release page instead. */
+    private fun openNotes() {
+        if (OpensungNotes.openApp(this)) return
+        val opened = runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(OpensungNotes.RELEASES_URL)))
+        }.isSuccess
+        if (!opened) toast("Opensung Notes is not installed")
     }
 
     private fun loadApps() {

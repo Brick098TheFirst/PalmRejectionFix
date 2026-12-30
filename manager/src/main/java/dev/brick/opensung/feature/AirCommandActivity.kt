@@ -99,7 +99,7 @@ class AirCommandActivity : ComponentActivity() {
                     Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
                 "menu" -> HoverService.toggleMenuFrom(this)
-                "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
+                "select", "write", "note", "notes", "notesapp" -> CaptureWorkspace.launch(this, slot)
                 "palm" -> {
                     val message = PenButton.performSlot(this, slot)
                     if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -133,13 +133,18 @@ private fun AirCommandScreen(
         Command("Quick Note", "A fresh note, right now", R.drawable.ic_pen, Slot("note", label = "Quick note")),
         Command("Screenshot", "System screenshot with thumbnail", R.drawable.ic_screenshot, Slot("screenshot", label = "Screenshot")),
         Command("Magnifier", "Zoom into the screen with the pen", R.drawable.ic_magnifier, Slot("magnifier", label = "Magnifier")),
-        Command("Good Lock", "Samsung-style customization suite", R.drawable.ic_goodlock, Slot("goodlock", label = "Opensung Good Lock")),
         Command("Pen menu", "Open the floating pen button menu", R.drawable.ic_apps, Slot("menu", label = "Pen menu")),
         Command(
             "Opensung Notes",
             if (notesInstalled) "Open a blank note in Notes" else "Opensung Notes is not installed",
             R.drawable.ic_pen,
             Slot("notes", label = "Opensung note"),
+        ),
+        Command(
+            "Open Notes",
+            if (notesInstalled) "Open the notes app library" else "Opensung Notes is not installed",
+            R.drawable.ic_pen,
+            Slot("notesapp", label = "Open Notes"),
         ),
         Command("Opensung Manager", "Drivers, gestures and all settings", R.drawable.ic_settings, Slot("manager", label = "Opensung Manager")),
         Command("Palm rejection", "Flip finger blocking on or off", R.drawable.ic_palm, Slot("palm", label = "Palm rejection")),

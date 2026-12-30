@@ -49,7 +49,7 @@ fun FeaturesTab(
         Triple("Magnifier", "Capture and zoom into the screen from 1x to 6x", R.drawable.ic_magnifier) to Slot("magnifier", label = "Magnifier"),
         Triple("Screenshot", "Android's own screenshot with thumbnail", R.drawable.ic_screenshot) to Slot("screenshot", label = "Screenshot"),
         Triple("Opensung Notes", "Open a blank note in the notes companion", R.drawable.ic_pen) to Slot("notes", label = "Opensung note"),
-        Triple("Opensung Good Lock", "Samsung Good Lock-style root customization suite", R.drawable.ic_goodlock) to Slot("goodlock", label = "Opensung Good Lock"),
+        Triple("Open Notes", "Open the notes app on your library", R.drawable.ic_pen) to Slot("notesapp", label = "Open Notes"),
     )
 
     PageScroller(modifier) {
@@ -172,7 +172,7 @@ fun FeaturesTab(
                 checked = prefs.quickNoteInNotes,
                 onChange = onQuickNoteInNotes,
                 icon = painterResource(R.drawable.ic_pen),
-                detail = "When installed, Quick Note creates a fresh .xnote instead of the built-in page.",
+                detail = "When installed, Quick Note creates a fresh note in Opensung Notes instead of the built-in page.",
             )
             ToggleRow(
                 title = "Air-command style menu",
@@ -181,8 +181,12 @@ fun FeaturesTab(
                 icon = painterResource(R.drawable.ic_aircommand),
                 detail = "Show the floating menu immediately when the S Pen enters hover range.",
             )
-            InfoRow("Opensung Notes", if (state.notesInstalled) "Installed — note hand-off ready" else "Not installed — built-in page used")
-            InfoRow("Opensung Good Lock", if (state.goodLockInstalled) "Installed — root customization suite ready" else "Not installed — get it from GitHub")
+            InfoRow(
+                "Opensung Notes",
+                if (state.notesInstalled) {
+                    "Installed${state.notesVersion?.let { " v$it" }.orEmpty()} — Quick Note, Smart Select and Screen Write can all save into it"
+                } else "Not installed — built-in page used",
+            )
             InfoRow("Edge panel", if (prefs.edgeEnabled) "Shown on the ${prefs.edgeSide} edge" else "Off")
             InfoRow("Screen capture", if (state.screenshotService) "Accessibility frame capture connected" else "Root screencap fallback")
             InfoRow("Floating pen button", if (prefs.iconEnabled) "On · ${prefs.buttonTheme.title}" else "Hidden")
