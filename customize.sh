@@ -130,6 +130,10 @@ install_app() {
 # install time and differs on every device.
 MAGISK_DATA=${MAGISK_DATA:-/data/adb/magisk}
 
+# Optional companion apps that also receive root policy: the universal
+# Opensung Launcher (com.opensung.launcher) hides the Android tablet taskbar.
+EXTRA_PACKAGES="com.opensung.launcher com.opensung.launcher.debug"
+
 app_uid() {
     pm list packages -U 2>/dev/null \
         | awk -v p="package:$1" '$1 == p { for (i = 1; i <= NF; i++) if ($i ~ /^uid:/) { sub("uid:", "", $i); print $i; exit } }'
@@ -146,7 +150,7 @@ grant_root() {
     fi
     [ -n "$MAGISK_BIN" ] || return 1
     GRANTED=0
-    for PKG in "$APP_PKG"; do
+    for PKG in "$APP_PKG" $EXTRA_PACKAGES; do
         APP_UID=$(app_uid "$PKG")
         if [ -z "$APP_UID" ]; then
             APP_UID=$(dumpsys package "$PKG" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -1)
@@ -157,6 +161,24 @@ grant_root() {
         "$MAGISK_BIN" --sqlite "DELETE FROM policies WHERE uid=$APP_UID; INSERT INTO policies (uid, process, policy, until, logging, notification) VALUES ($APP_UID, NULL, 2, 0, 1, 0);" >/dev/null 2>&1 && GRANTED=1
     done
     [ "$GRANTED" = "1" ]
+}
+
+# Hide the Android tablet taskbar by default (Android 12L+ / LineageOS).
+# Uses standard AOSP/Lineage keys; safe no-op on ROMs without them.
+disable_taskbar() {
+    settings put secure taskbar_enabled 0 2>/dev/null
+    settings put global taskbar_enabled 0 2>/dev/null
+    settings put secure taskbar_show_apps_in_app 0 2>/dev/null
+    settings put global taskbar_show_apps_in_app 0 2>/dev/null
+    C=/system/bin/content
+    if $C query --uri content://lineagesettings/system --projection name \
+        --where "name='enable_taskbar'" 2>/dev/null | grep -q enable_taskbar; then
+        $C update --uri content://lineagesettings/system --bind value:s:0 \
+            --where "name='enable_taskbar'" >/dev/null 2>&1
+    else
+        $C insert --uri content://lineagesettings/system --bind name:s:enable_taskbar \
+            --bind value:s:0 >/dev/null 2>&1
+    fi
 }
 
 ui_print "- Opensung ${MODULE_VERSION}"
@@ -189,6 +211,8 @@ chmod 700 "$STATE" 2>/dev/null
 if [ ! -f "$STATE/config.conf" ]; then
     cp -f "$MODPATH/config/default.conf" "$STATE/config.conf" 2>/dev/null
 fi
+disable_taskbar
+ui_print "- Android tablet taskbar hidden by default"
 
 # --- 2. the companion app -----------------------------------------------------
 if [ -f "$MODPATH/app/$APK_NAME" ]; then
