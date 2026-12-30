@@ -976,6 +976,9 @@ class HoverOverlay(private val context: Context) {
                     wide = !wide
                 }
             }
+            MenuLayout.STRIP -> card.addView(row().apply {
+                items.forEach { addView(buildCell(it, grow = false)) }
+            })
             else -> items.chunked(2).forEach { pair ->
                 card.addView(row().apply {
                     pair.forEach { addView(buildCell(it, grow = true)) }
