@@ -195,6 +195,7 @@ fun actionIcon(action: dev.brick.opensung.core.Slot): Int = when (action.type) {
     "palm" -> R.drawable.ic_palm
     "magnifier" -> R.drawable.ic_magnifier
     "aircommand" -> R.drawable.ic_aircommand
+    "goodlock" -> R.drawable.ic_goodlock
     else -> R.drawable.ic_stylus
 }
 
@@ -210,6 +211,7 @@ fun actionTitle(action: dev.brick.opensung.core.Slot): String = when (action.typ
     "palm" -> "Palm rejection"
     "magnifier" -> "Magnifier"
     "aircommand" -> "Air Command"
+    "goodlock" -> "Good Lock"
     else -> "Nothing"
 }
 

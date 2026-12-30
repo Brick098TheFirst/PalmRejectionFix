@@ -2101,6 +2101,7 @@ class HoverOverlay(private val context: Context) {
             "key" -> R.drawable.ic_keyboard
             "magnifier" -> R.drawable.ic_magnifier
             "aircommand" -> R.drawable.ic_aircommand
+            "goodlock" -> R.drawable.ic_goodlock
             else -> R.drawable.ic_apps
         }
         return context.getDrawable(res)?.mutate()?.apply { setTint(skin().glyph) }
@@ -2119,6 +2120,7 @@ class HoverOverlay(private val context: Context) {
         "key" -> slot.label.ifBlank { "Key" }
         "magnifier" -> slot.label.ifBlank { "Magnifier" }
         "aircommand" -> slot.label.ifBlank { "Air Command" }
+        "goodlock" -> slot.label.ifBlank { "Good Lock" }
         else -> slot.label.ifBlank { slot.type }
     }
 

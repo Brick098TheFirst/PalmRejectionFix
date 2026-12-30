@@ -24,6 +24,8 @@ fun SettingsTab(
     onConfig: (String, String) -> Unit,
     onQuickNoteInNotes: (Boolean) -> Unit,
     onAppColorTheme: (Boolean) -> Unit,
+    onGoodLock: () -> Unit,
+    onReplaySetup: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,6 +78,28 @@ fun SettingsTab(
             Note(
                 "Screen Write and the built-in Quick Note also have a Notes button that hands the " +
                     "finished page straight into Opensung Notes as a new note."
+            )
+        }
+
+        // --- companions & setup ----------------------------------------------
+        SectionCard(title = "Companions & setup") {
+            NavRow(
+                title = "Opensung Good Lock",
+                detail = if (state.goodLockInstalled) {
+                    "Installed — QuickStar, NavStar, MultiStar and Sound Assistant are ready."
+                } else {
+                    "Optional Samsung Good Lock-style suite. Install it, then tap to open (uses module root)."
+                },
+                icon = painterResource(R.drawable.ic_goodlock),
+                trailing = if (state.goodLockInstalled) "Open" else "Not installed",
+                onClick = onGoodLock,
+            )
+            NavRow(
+                title = "Replay setup wizard",
+                detail = "Walk through palm rejection, floating button, colours, animations and Edge panel again.",
+                icon = painterResource(R.drawable.ic_restart),
+                trailing = "Start",
+                onClick = onReplaySetup,
             )
         }
 
@@ -164,9 +188,9 @@ fun SettingsTab(
                     "ROMs and adds a complete S Pen toolkit: Smart Select, Screen Write, Quick " +
                     "Note, Air Command, Magnifier, pinned selections, button gestures, driver " +
                     "diagnostics, 16 button themes, 21 colour themes and 22 entrance animations. " +
-                    "Opensung DeX adds a Material 3 desktop with a floating taskbar, invisible icon " +
-                    "grid, search, freeform windows, keyboard shortcuts and automatic hiding of the " +
-                    "Android tablet taskbar through the module's root grant.",
+                    "Opensung Edge adds an optional Samsung-style side panel with configurable shortcuts, " +
+                    "and Opensung Good Lock is a companion customization suite for root tweaks. The " +
+                    "first-run setup wizard configures everything with live previews.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )

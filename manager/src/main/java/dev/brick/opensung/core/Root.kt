@@ -60,6 +60,10 @@ object Root {
     private var token = 0L
     private var deniedUntil = 0L
 
+    /** True only when a root shell is already open; never starts or prompts for root. */
+    val isActive: Boolean
+        get() = synchronized(lock) { session != null && process?.isAlive == true }
+
     /** Run one command in the persistent shell. Caller must not hold [lock]. */
     fun su(script: String, timeoutS: Long = TIMEOUT_S): Result =
         synchronized(lock) { shellLocked(script, timeoutS) }

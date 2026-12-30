@@ -8,12 +8,21 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
 import dev.brick.opensung.MainActivity
 import dev.brick.opensung.R
 import dev.brick.opensung.core.Apps
@@ -41,10 +50,18 @@ import kotlin.concurrent.thread
  * what drives the "in range" part; when the broadcasts stop for
  * [HEARTBEAT_TIMEOUT_MS] the pen is treated as gone and the same timer takes over.
  */
-class HoverService : Service() {
+class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
 
     private lateinit var overlay: HoverOverlay
     private val handler = Handler(Looper.getMainLooper())
+    private var edge: EdgeOverlay? = null
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    private val vmStore = ViewModelStore()
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+    override val viewModelStore: ViewModelStore get() = vmStore
 
     private var prefsCache = Prefs()
     private var lastPing = 0L
@@ -91,15 +108,44 @@ class HoverService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        savedStateController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         overlay = HoverOverlay(this)
         overlay.onAction = ::perform
         overlay.onIconTapped = { lastActivity = System.currentTimeMillis() }
         overlay.onIconMoved = { x, y -> dropIconAt(x, y) }
         overlay.onMenuClosed = { lastActivity = System.currentTimeMillis() }
+        edge = EdgeOverlay(this, this, this, this).apply {
+            onSlot = { slot -> perform(slot) }
+            onOpenManager = {
+                startActivity(
+                    Intent(this@HoverService, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            onPositionChanged = { fraction ->
+                thread(name = "edge-position") {
+                    val updated = Store.load(this@HoverService).copy(
+                        edgeYFraction = fraction.coerceIn(0.05f, 0.95f)
+                    )
+                    Store.save(this@HoverService, updated)
+                    prefsCache = updated
+                    handler.post { edge?.update(updated) }
+                }
+            }
+        }
         startInForeground()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         handler.post(tick)
         handler.postDelayed(foregroundTick, FOREGROUND_TICK_MS)
         applyPrefs()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay.update(prefsCache)
+        edge?.update(prefsCache)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -168,7 +214,13 @@ class HoverService : Service() {
         isRunning = false
         handler.removeCallbacks(tick)
         handler.removeCallbacks(foregroundTick)
+        edge?.destroy()
+        edge = null
         overlay.destroy()
+        runCatching { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        runCatching { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP) }
+        runCatching { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY) }
+        vmStore.clear()
         super.onDestroy()
     }
 
@@ -222,6 +274,8 @@ class HoverService : Service() {
             prefsCache = prefs
             handler.post {
                 overlay.update(prefs)
+                edge?.update(prefs)
+                edge?.setHidden(captureHold)
                 if (!prefs.iconEnabled) {
                     overlay.hideMenu()
                     overlay.hideIcon()
@@ -268,15 +322,11 @@ class HoverService : Service() {
                 if (message != null) handler.post { toast(message) }
             }
 
-            "magnifier", "aircommand" -> {
+            "magnifier", "aircommand", "goodlock" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
             }
 
-            "dex" -> thread(name = "dex-action") {
-                val message = PenButton.performSlot(this, slot)
-                if (message != null) handler.post { toast(message) }
-            }
         }
     }
 
@@ -290,9 +340,11 @@ class HoverService : Service() {
         val token = ++captureToken
         overlay.hideMenu(animated = false)
         overlay.hideIcon(animated = false)
+        edge?.setHidden(true)
         fun release() {
             if (token != captureToken) return
             captureHold = false
+            edge?.setHidden(false)
             lastActivity = System.currentTimeMillis()
             updateOverlay(lastActivity)
         }

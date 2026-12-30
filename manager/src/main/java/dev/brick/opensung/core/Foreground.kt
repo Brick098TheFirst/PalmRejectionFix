@@ -16,9 +16,9 @@ import android.content.Context
 object Foreground {
 
     @Volatile
-    private var lastWritten: String = ""
+    private var lastWritten: String? = null
     @Volatile
-    private var lastExclude: String = ""
+    private var lastExclude: String? = null
 
     fun current(context: Context): String? {
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
@@ -50,13 +50,20 @@ object Foreground {
      * Publish the current app and the exemption list to the daemon. Both are tiny
      * files in the state dir; they are only written when they actually change.
      */
-    fun sync(context: Context, prefs: Prefs): String? {
+    /**
+     * Publish the foreground app and exceptions to the daemon. Root is only touched
+     * when a root shell is already open (foreground app use) or when the caller
+     * explicitly allows it from a foreground refresh; background boot services pass
+     * the default and therefore never trigger a superuser prompt.
+     */
+    fun sync(context: Context, prefs: Prefs, allowRoot: Boolean = false): String? {
+        val pkg = current(context) ?: ""
+        if (!allowRoot && !Root.isActive) return pkg.ifBlank { null }
         val exempt = prefs.exemptPalm.joinToString("\n")
         if (exempt != lastExclude) {
             Root.writeFile(ModuleConfig.EXCLUDE, exempt + "\n", context.cacheDir)
             lastExclude = exempt
         }
-        val pkg = current(context) ?: ""
         if (pkg != lastWritten) {
             Root.writeFile(ModuleConfig.FOREGROUND, pkg + "\n", context.cacheDir)
             lastWritten = pkg

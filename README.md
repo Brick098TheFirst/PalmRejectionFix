@@ -25,115 +25,45 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
-## What's new in 5.0.1
+## What's new in 6.0.0
 
-- **Android wallpaper is never changed again.** Removed all `DeXWallpaperSync.sync` /
-  `WallpaperManager.setBitmap` calls and SET_WALLPAPER usage from normal DeX entry/exit;
-  the DeX wallpaper is drawn only inside Opensung DeX (desktop and behind freeform windows).
-  If 5.0 left `/data/adb/opensung/dex_wallpaper_backup.png`, the one-time v6 migration
-  restores it and deletes the file.
-- **Every exit path shows the blocking Material 3 loading screen.** New `DeXExitActivity`
-  (full-screen spinner, back/outside taps blocked) is used by the taskbar Exit button,
-  desktop Exit DeX pill, notification Exit action, Quick Settings tile and Win+Q /
-  Win+Shift+Q. The taskbar overlay is removed first, then exit restores settings and HOME.
-  Manager exit keeps its own blocking spinner.
-- **All Apps is now a Windows Start-style panel**: thin left rail (All apps mark, Settings,
-  Power/Exit DeX), top search box, alphabetical letter sections, A–Z jump index, compact
-  single-line rows with no borders/outlines, arrow keys, hardware type-to-search, Enter/Escape
-  and single-line right-click actions.
-- **Apps actually open as desktop windows**: after `am start --windowingMode 5`, DeX reads
-  `dumpsys activity activities` to verify the task's `mode=freeform`; brand-new windows are
-  sized to 66% × 68% and cascaded with `am task resize` so the desktop wallpaper stays
-  visible around them. Launch errors fall back to fullscreen with a clear toast. Freeform
-  settings now stay enabled across boots (`enable_freeform_support`, `force_resizable_activities`),
-  so ROMs that only read them at boot get real windows after the first reboot.
-- **More root robustness**: all root shell commands use absolute `/system/bin/...` paths,
-  a new `.dex_v6` migration flag, task parsing unit tests (`DeXTaskParserTest`) covering
-  dumpsys formats and window bounds, plus the existing grid/script tests.
+- **Opensung DeX is gone.** Every DeX tab, action, service, activity, tile, drawable, preference,
+  test and document was removed. Opensung 6 never touches the Android wallpaper, the default
+  home activity or the Android taskbar, so the wallpaper/taskbar issues from DeX cannot recur.
+- **Opensung Edge panel.** An optional Samsung/One UI-style side handle opens a frosted sliding
+  panel with two pages: **Tools** (12 configurable shortcut slots, pre-filled with Quick note,
+  Smart select, Screen write, Screenshot, Opensung note, Air Command and Magnifier) and **Apps**
+  (every installed app). The handle can be dragged vertically, sits on either edge, resizes,
+  uses the menu colour theme and works with finger and S Pen, with haptic ticks and spring
+  slide/scrim animations. Configure it in the new **Edge** manager tab with a live preview.
+- **First-run guided setup.** A six-page Material 3 Expressive wizard with animated live previews
+  walks through palm rejection (pen type), floating button theme and menu look/layout/animation,
+  Edge panel side/position/size, appearance and companions. Every choice saves immediately;
+  Skip and replay from **Setup → Replay setup wizard** are always available.
+- **Guaranteed no root prompt at boot.** Preferences now live in local SharedPreferences
+  (`Store.load/save` never start a root shell) and background services only write root files when
+  a root shell is already open or a foreground screen explicitly asks. Boot only starts the
+  overlay service, which reads local preferences.
+- **Opensung Good Lock companion** (`com.opensung.goodlock`, separate repo): a Samsung Good
+  Lock-style suite with **QuickStar**, **NavStar**, **MultiStar** and **Sound Assistant** modules
+  using the root access granted by this module, with live animated previews. Opensung Manager
+  detects it and links to it from Home, Features, Pen/Menu/Tools pickers, the Edge panel, Air
+  Command and Setup; Good Lock links back to Opensung Manager. The module grants Magisk root
+  policy to Good Lock alongside the manager (and the manager refreshes it when launching).
+- Version 6.0.0 (`versionCode` 60000).
 
-## What's new in 5.0 — Opensung DeX reform
+## Earlier highlights (5.x and 4.x)
 
-- **Never changes your default home activity.** DeXHome is launched explicitly and is no
-  longer a HOME activity. Home is opened with root/accessibility keys; exiting just
-  restores the taskbar and returns to the existing launcher. Legacy 4.x DeX home changes
-  are detected and repaired automatically.
-- **Root-first DeX.** Enter/exit/repair run as single combined root scripts with a 90 s
-  timeout (fixes "Could not enter DeX" timeouts) and snapshot settings with
-  `settings list` instead of dozens of slow `settings get` calls. Root launches freeform
-  windows, syncs wallpapers, hides/moves the overlay taskbar and intercepts hardware
-  Home/Recents keys via the module-enabled accessibility service.
-- **Android taskbar always comes back.** Exit, one-time v5 repair, a manual *Repair
-  Android taskbar & launcher* button, and every boot force the Lineage
-  `content://lineagesettings/system` `enable_taskbar=1` row plus Android
-  `taskbar_enabled=1` and `taskbar_show_apps_in_app=1`, and clear the DeX
-  `policy_control`. Legacy `dex_env` files are restored before removal.
-- **Wallpapers (reverted in 5.0.1).** 5.0 briefly copied the DeX wallpaper to the Android
-  system wallpaper; 5.0.1 removed that because it must never change the Android wallpaper.
-- **Taskbar auto-hides in fullscreen.** DeX tracks freeform vs fullscreen launches and the
-  foreground package; the overlay taskbar slides off in fullscreen apps and returns on the
-  desktop, in freeform windows, on Home/Win+Enter, or when a DeX key reveals it.
-- **Windows-style All Apps rework.** Narrow left panel with a search box that is not
-  auto-focused (no surprise keyboard), alphabetical sections, A–Z jump index, arrow-key
-  selection, type-to-search, Enter/Escape and clean single-line right-click actions.
-- **Material 3 loading overlay** with a circular spinner while entering, exiting or
-  repairing DeX; blocks all input until done.
-- **Cleaner UI** with Material 3 Rounded icons (`material-icons-extended`), no dark boxes
-  or outlines around apps, minimal menus, and a simplified DeX manager page with a Repair
-  button.
-
-## What's new in 4.2
-
-A full overhaul of Opensung DeX after real-device feedback:
-
-- **You can always exit now**: a red **Exit** button on the taskbar, an **Exit DeX** pill on the
-  desktop, an **Exit DeX** action in the notification, the manager's DeX page, the Quick Settings
-  tile, and **Win+Q / Win+Shift+Q**. Exit restores every saved setting, stops the overlay and
-  launches the original launcher explicitly (not just the changed default-home setting).
-- **No auto-enter on boot**: the boot receiver now restores any leftover DeX environment/home
-  and never starts DeX by itself.
-- **Desktop grid starts empty** and is stored as real grid cells (`dexGrid`, empty cells kept).
-  Drag an app onto another cell to move or swap it; right-click/long-press for actions.
-- **Apps actually open**: replaced the competing click/long-press/right-click/drag handlers with one
-  gesture detector, and freeform launch now falls back to a normal launch if the ROM refuses it.
-- **Windows-style All Apps panel**: opens as a narrow left panel above the taskbar instead of a
-  full-screen sheet, and the keyboard no longer pops up automatically. Tap the search field or
-  just type on a hardware keyboard; arrows + Enter and Escape work too.
-- **Cleaner UI**: Material 3 Rounded icons everywhere in DeX (material-icons-extended), no dark
-  boxes/outlines around desktop icons or app tiles, no clutter titles/descriptions, simplified
-  manager DeX page (actions, status, options, wallpaper, shortcuts).
-- **System bars**: taskbar hiding and immersive `policy_control` are applied with quoting; DeX
-  windows hide status/navigation bars. Exit restores them.
-
-## What's new in 4.1.1
-
-- Fixed LineageOS/AOSP Trebuchet taskbar hiding: Lineage reads `enable_taskbar` from its own
-  `content://lineagesettings/system` provider, so Opensung now writes and restores that key
-  through `content update`/`insert`/`delete` (as well as the Android system fallback).
-
-## What's new in 4.1
-
-- **Opensung DeX**: a Material 3 desktop experience in a new manager tab, pen-menu action,
-  Air Command tile and Quick Settings tile.
-- **Hides the Android tablet taskbar** while DeX is active by saving and applying
-  `enable_taskbar=0`, `taskbar_enabled=0`, `taskbar_show_apps_in_app=0` and
-  `policy_control=immersive.full=*` through the module's root shell, then restoring the
-  original values on exit.
-- **Windows-like desktop** with an invisible icon grid, drag-to-arrange, right-click /
-  long-press actions, keyboard navigation, type-to-search and eight Material wallpapers.
-- **Floating DeX taskbar** above freeform windows: Start button, Search pill, pinned and
-  recent apps with active indicators, clock, Wi-Fi, battery, Back / Home / Recents and an
-  Exit DeX power button.
-- **Freeform desktop windows** through `enable_freeform_support` and
-  `force_resizable_activities` with automatic fullscreen fallback.
-- **Keyboard shortcuts** intercepted globally while DeX is active (Win+Enter, Win+Backspace,
-  Win+Tab, Alt+Tab, Win+D, Win+E, Win+/, F1, Win+N, Win+L).
-- App label is now **Opensung Manager**, the icon from `USETHISICON.png` is padded into
-  the adaptive-icon safe zone, and the Opensung Sketch/Calculator experiments were removed.
+- **5.0.x** (retired): Opensung DeX desktop experiments; all removed in 6.0.0.
+- **4.0**: Opensung Manager with 16 button themes, 21 menu colour themes, 22 entrance animations,
+  S Pen driver centre, Air Command hub, Magnifier, extra key actions and the padded app icon.
+- **4.1**: pen-menu/Air Command extras and the Quick Settings tile.
+- **4.1.1 / 4.2**: bug fixes from device feedback, later superseded.
 
 ## What's new in 4.0
 
-The companion app is now a complete **Opensung Manager** with a Material 3 Expressive UI
-and eight pages: **Home**, **DeX**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
+The companion app is a complete **Opensung Manager** with a Material 3 Expressive UI
+and eight pages: **Home**, **Edge**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
 
 - **16 floating button themes** - Classic, Glass, AMOLED, Neon, One UI, Aurora, Sunset, Ocean,
   Forest, Candy, Gold, Silver, Paper, Ink, Lavender and Cherry, with an optional halo glow.
@@ -397,8 +327,9 @@ instead of being placed at a raw `y` that could land under the navigation bar.
 ### Opensung Manager pages
 
 - **Home** - live pen state, driver, battery, quick switches and the Air Command tool grid.
-- **DeX** - enter/exit Opensung DeX, live taskbar/freeform/home status, desktop features, wallpapers,
-  DeX settings, keyboard shortcuts and an explanation of the root settings the module applies.
+- **Edge** - optional Samsung-style Edge handle and sliding panel: enable, side, vertical position,
+  handle height, haptics, 12 shortcut slots with an app/action picker, reset and panel colours, with
+  a live animated preview.
 - **Palm** - the original palm-rejection controls, blocking timings, stuck-pen safety and exceptions.
 - **Pen** - side-button gestures, button-plus-motion swipes, gesture tuning presets and the draw test.
 - **Tools** - all S Pen features in one hub: Smart Select, Screen Write, Quick Note, Air Command,
@@ -407,8 +338,9 @@ instead of being placed at a raw `y` that could land under the navigation bar.
   21 colour themes and 22 animations.
 - **Drivers** - the S Pen driver centre: kernel nodes, axes, battery/dock, profiles, detection tuning
   and live grab counters.
-- **Setup** - Material You or colour-theme palettes, show-touches, notes integration, capture status,
-  log level, daemon status and credits.
+- **Setup** - Opensung Good Lock companion hand-off, replay setup wizard, Material You or
+  colour-theme palettes, show-touches, notes integration, capture status, log level, daemon status
+  and credits.
 
 **Air Command** opens a full-screen grid of large pen-friendly tiles: Smart Select, Screen Write,
 Quick Note, Screenshot, Magnifier, Pen menu, Opensung Notes, Opensung Manager and Palm rejection.
@@ -418,76 +350,42 @@ Assign `Air Command` to a menu shortcut or pen-button gesture to reach it from a
 pinch-and-pan viewer from 1x to 6x. The activity window stays translucent until the capture is ready,
 so the frame is the app behind it rather than the magnifier itself.
 
-### Opensung DeX
+### Opensung Edge panel
 
-Opensung DeX turns the tablet into a desktop without needing Samsung's One UI:
+The Edge panel is a `TYPE_APPLICATION_OVERLAY` handle drawn by `HoverService` (no extra service):
 
-1. On entry the manager saves the current values of eight platform settings to
-   `/data/adb/opensung/dex_env` and then changes them through the module's root shell:
-   - `content update --uri content://lineagesettings/system --bind value:s:0 --where "name='enable_taskbar'"`
-     disables the LineageOS/AOSP Trebuchet tablet taskbar (Lineage reads its own `lineagesettings`
-     provider; the manager also writes `system enable_taskbar=0` as a fallback for ROMs that use it).
-   - `settings put secure taskbar_enabled 0` disables the system taskbar used by Pixel/Android 13+ builds.
-   - `settings put global taskbar_show_apps_in_app 0` removes the Android 13+ app-icon taskbar in apps.
-   - `settings put global policy_control immersive.full=*` hides status and navigation bars.
-   - `settings put global enable_freeform_support 1` and
-     `settings put global/secure force_resizable_activities 1` enable resizable freeform windows.
-   - `cmd package set-home-activity com.smileyface.opensung/dev.brick.opensung.dex.DeXHomeActivity`
-     makes the DeX desktop the home screen while the mode is active.
-2. The manager starts `DeXService`, a foreground service with a `TYPE_APPLICATION_OVERLAY`
-   taskbar anchored to the bottom edge, and opens `DeXHomeActivity`.
-3. Apps launch with `am start --windowingMode 5 -n package/activity`; if the ROM refuses
-   freeform they open fullscreen and the user is told. Drag a window's title bar to move it
-   and resize from its edges.
-4. Exit DeX from the manager tab, the taskbar power button, the Quick Settings tile, or the
-   desktop right-click menu. Every saved setting and the original default launcher are restored.
+- The slim handle sits on the chosen side (right by default), clamped between the status bar,
+  navigation bar and cutouts. Drag it vertically to move it; tap it to open the panel. The panel
+  window is a Compose overlay with a scrim that closes on outside tap, a spring slide-in from
+  the chosen edge and haptic ticks.
+- **Tools** shows your 12 Edge shortcut slots (tap any in the **Edge** manager tab to assign an app,
+  pen tool, Air Command, Magnifier, Opensung Notes, Good Lock, palm toggle, menu action or key).
+  **Apps** shows every launchable app; tapping one launches it and closes the panel.
+- Captures hide the handle and panel so screenshots stay clean. Orientation changes re-measure and
+  re-position everything. Preferences live in local SharedPreferences; the Edge tab has a live
+  animated preview of side, position, height, colours and slide animation.
 
-**Desktop.** `DeXHomeActivity` draws a Material wallpaper and an invisible grid of app icons
-(96×104 dp cells). The grid is **empty by default**; add apps from the All Apps panel
-(right-click / long-press → Add to desktop). Positions are stored per cell in `dexGrid`, including
-empty cells. Tap opens in a window; drag moves the icon to the hovered cell (swapping if occupied);
-right-click or long-press opens clean single-line actions (open window, open fullscreen,
-pin/unpin taskbar, add/remove desktop, app info). Arrow keys move the selection, Enter opens,
-Delete removes, Menu opens actions, and typing a letter opens All Apps with that letter. An
-**Exit DeX** pill is always visible at the top right; right-clicking the desktop offers All apps,
-Wallpaper, Opensung Manager and Exit DeX.
+### First-run setup wizard
 
-**Taskbar.** The overlay taskbar contains the Start/apps button, a Search pill, pinned and recent
-apps (with an active-app dot driven by UsageStats), the clock and date, Wi-Fi and battery
-indicators, Back / Home / Recents navigation buttons and the Exit DeX power button. It remains
-above freeform windows because it is a `TYPE_APPLICATION_OVERLAY` window.
+On first launch (or after **Setup → Replay setup wizard**) the app shows a six-page guided setup:
+Welcome, Palm rejection, Pen button & menu, Edge panel, Appearance & companions, Done. It uses
+animated frosted previews (palm blocking, floating button with the real button theme, menu
+sample with the real layout/animation, Edge panel, theme card), writes choices straight to
+preferences as you go, and can be skipped at any point. Palm rejection changes go through the
+normal foreground root path.
 
-**All Apps & search.** Tapping Start or Search opens `DeXAppDrawerActivity` as a narrow
-Windows-style panel on the left edge (372 dp wide), stopping above the taskbar so neither covers
-the other. The search field is **not auto-focused**, so the keyboard never pops up until you tap
-it; with a hardware keyboard just start typing on the desktop or in the panel. Arrows + Enter
-launch, Escape closes, and right-click / long-press gives the same single-line app actions.
+### Opensung Good Lock
 
-**Keyboard shortcuts while DeX is active.** The module-enabled accessibility service requests
-key-event filtering and intercepts these combinations in any app:
-
-| Shortcut | Action |
-| --- | --- |
-| Win + Enter | Home / Opensung DeX desktop |
-| Win + Backspace | Back |
-| Win + Tab or Alt + Tab | Recent apps / switch windows |
-| Win + D | Show the DeX desktop |
-| Win + E | Open the app drawer |
-| Win + / or F1 | Show the shortcut sheet |
-| Win + N | Notification shade |
-| Win + L | Lock screen |
-| Win + Q or Win + Shift + Q | Exit Opensung DeX |
-
-**Exit & boot (5.0).** Exit from the taskbar Exit button, the desktop Exit DeX pill, the notification
-action, the manager DeX page, the Quick Settings tile, or Win+Q / Win+Shift+Q. Exit restores the
-saved settings and wallpaper, stops the overlay and returns to the original launcher (the default
-home is never changed in 5.0). On boot Opensung restores any stale DeX state and taskbar defaults
-instead of auto-entering DeX.
-
-**Compatibility notes.** Taskbar hiding targets the common AOSP/Lineage/Pixel keys listed above;
-some vendor ROMs may ignore a key. Freeform depends on the ROM's windowing support; Opensung
-falls back to fullscreen launches when it is unavailable. DeX mode is also available as a
-Quick Settings tile and as an assignable menu shortcut / pen-button action / Air Command tile.
+**Opensung Good Lock** ([Brick098TheFirst/OpensungGoodLock](https://github.com/Brick098TheFirst/OpensungGoodLock))
+is a separate companion app (`com.opensung.goodlock`) with Samsung Good
+Lock-style modules: **QuickStar** (clock, battery, icon blacklist, heads-up), **NavStar**
+(navigation mode, gesture sensitivity, layout), **MultiStar** (freeform/multi-window) and
+**Sound Assistant** (volume panel side, haptics, touch sounds). Each module reads live system
+values through root only from its foreground UI and applies changes instantly with animated
+previews. It has no boot receiver or background service. The module's `customize.sh` and
+`service.sh` grant Magisk root policy to `com.opensung.goodlock` (and `.debug`) alongside the
+manager, and Opensung Manager links to it from Home, Features, pickers, Edge and Setup (and
+refreshes the policy when launching).
 
 ### Pen cursor
 

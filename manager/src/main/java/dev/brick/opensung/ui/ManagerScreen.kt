@@ -101,13 +101,16 @@ data class ManagerActions(
     val onTheme: (ThemeMode) -> Unit,
     val onShowTouches: (Boolean) -> Unit,
     val onRunAction: (Slot) -> Unit,
-    val onDeXEnter: () -> Unit,
-    val onDeXExit: () -> Unit,
-    val onDeXOpen: () -> Unit,
-    val onDeXWallpaper: (String) -> Unit,
-    val onDeXResetLayout: () -> Unit,
-    val onDeXFreeform: (Boolean) -> Unit,
-    val onDeXRepair: () -> Unit,
+    val onEdgeEnabled: (Boolean) -> Unit,
+    val onEdgeSide: (String) -> Unit,
+    val onEdgeY: (Float) -> Unit,
+    val onEdgeHandleSize: (Float) -> Unit,
+    val onEdgeHaptic: (Boolean) -> Unit,
+    val onEdgeSlotClick: (Int) -> Unit,
+    val onEdgeClear: (Int) -> Unit,
+    val onEdgeReset: () -> Unit,
+    val onGoodLock: () -> Unit,
+    val onReplaySetup: () -> Unit,
 )
 
 /** The seven pages, in the order they appear in the navigation. */
@@ -117,7 +120,7 @@ private enum class Tab(
     @DrawableRes val icon: Int,
 ) {
     HOME("Dashboard", "Home", R.drawable.ic_pen),
-    DEX("Opensung DeX", "DeX", R.drawable.ic_dex),
+    EDGE("Opensung Edge", "Edge", R.drawable.ic_apps),
     PALM("Palm rejection", "Palm", R.drawable.ic_palm),
     PEN("Pen button", "Pen", R.drawable.ic_stylus),
     FEATURES("S Pen features", "Tools", R.drawable.ic_aircommand),
@@ -138,7 +141,6 @@ private enum class Tab(
 fun ManagerScreen(
     state: ManagerState,
     actions: ManagerActions,
-    dexBusy: String? = null,
 ) {
     var index by rememberSaveable { mutableStateOf(0) }
     val selected = Tab.entries[index]
@@ -265,54 +267,6 @@ fun ManagerScreen(
                 }
             }
         }
-        if (dexBusy != null) DeXBusyOverlay(dexBusy)
-    }
-}
-
-/** Blocking Material 3 loading overlay while DeX enters, exits or repairs system state. */
-@Composable
-private fun DeXBusyOverlay(message: String) {
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.38f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-        ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 4.dp,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 34.dp, vertical = 26.dp),
-                ) {
-                    CircularProgressIndicator(
-                        strokeWidth = 4.dp,
-                        modifier = Modifier.size(42.dp),
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -358,15 +312,17 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        Tab.DEX -> DeXTab(
+        Tab.EDGE -> EdgeTab(
             state = state,
-            onEnter = actions.onDeXEnter,
-            onExit = actions.onDeXExit,
-            onOpen = actions.onDeXOpen,
-            onWallpaper = actions.onDeXWallpaper,
-            onResetLayout = actions.onDeXResetLayout,
-            onFreeform = actions.onDeXFreeform,
-            onRepair = actions.onDeXRepair,
+            onToggleEnabled = actions.onEdgeEnabled,
+            onSide = actions.onEdgeSide,
+            onY = actions.onEdgeY,
+            onHandleSize = actions.onEdgeHandleSize,
+            onHaptic = actions.onEdgeHaptic,
+            onEdgeSlotClick = actions.onEdgeSlotClick,
+            onClearEdgeSlot = actions.onEdgeClear,
+            onResetSlots = actions.onEdgeReset,
+            onLook = actions.onLook,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -437,6 +393,8 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             onConfig = actions.onConfig,
             onQuickNoteInNotes = actions.onQuickNoteInNotes,
             onAppColorTheme = actions.onAppColorTheme,
+            onGoodLock = actions.onGoodLock,
+            onReplaySetup = actions.onReplaySetup,
             onRefresh = actions.onRefresh,
             modifier = Modifier.fillMaxSize(),
         )
