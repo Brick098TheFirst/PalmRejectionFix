@@ -26,10 +26,6 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
 # install time and differs on every device.
 MAGISK_DATA=${MAGISK_DATA:-/data/adb/magisk}
 
-# Packages that receive root policy from the module: the manager itself and the
-# optional Opensung Good Lock companion (root tweaks in Good Lock modules).
-EXTRA_PACKAGES="com.opensung.goodlock com.opensung.goodlock.debug"
-
 app_uid() {
     pm list packages -U 2>/dev/null \
         | awk -v p="package:$1" '$1 == p { for (i = 1; i <= NF; i++) if ($i ~ /^uid:/) { sub("uid:", "", $i); print $i; exit } }'
@@ -46,12 +42,11 @@ grant_root() {
     fi
     [ -n "$MAGISK_BIN" ] || return 1
     GRANTED=0
-    for PKG in "$APP_PKG" $EXTRA_PACKAGES; do
+    for PKG in "$APP_PKG"; do
         APP_UID=$(app_uid "$PKG")
         if [ -z "$APP_UID" ]; then
             APP_UID=$(dumpsys package "$PKG" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -1)
         fi
-        # optional packages (Good Lock) may not be installed yet
         [ -n "$APP_UID" ] || continue
         # policy 2 = allow, until 0 = no expiry, logging on, toast off: the apps make
         # dozens of root calls and the user should not see a notice for each one

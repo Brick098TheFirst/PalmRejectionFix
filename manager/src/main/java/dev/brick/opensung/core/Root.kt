@@ -118,7 +118,7 @@ object Root {
 
     /**
      * Forget a previous refusal and try to open a shell again. Called explicitly
-     * from Settings -> Refresh, never from an automatic refresh.
+     * from Advanced -> Setup -> Refresh, never from an automatic refresh.
      */
     fun retry() = synchronized(lock) {
         deniedUntil = 0L

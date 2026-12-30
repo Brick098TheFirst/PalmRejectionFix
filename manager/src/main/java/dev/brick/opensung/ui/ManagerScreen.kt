@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.brick.opensung.R
 import dev.brick.opensung.core.ButtonTheme
+import dev.brick.opensung.core.EdgeShape
+import dev.brick.opensung.core.EdgeTheme
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.MenuAnimation
 import dev.brick.opensung.core.MenuLayout
@@ -106,10 +109,13 @@ data class ManagerActions(
     val onEdgeY: (Float) -> Unit,
     val onEdgeHandleSize: (Float) -> Unit,
     val onEdgeHaptic: (Boolean) -> Unit,
+    val onEdgeShape: (EdgeShape) -> Unit,
+    val onEdgeTheme: (EdgeTheme) -> Unit,
     val onEdgeSlotClick: (Int) -> Unit,
     val onEdgeClear: (Int) -> Unit,
     val onEdgeReset: () -> Unit,
-    val onGoodLock: () -> Unit,
+    val onOpenEdgePanel: () -> Unit,
+    val onOpenNotes: () -> Unit,
     val onReplaySetup: () -> Unit,
 )
 
@@ -125,8 +131,7 @@ private enum class Tab(
     PEN("Pen button", "Pen", R.drawable.ic_stylus),
     FEATURES("S Pen features", "Tools", R.drawable.ic_aircommand),
     MENU("Pen menu", "Menu", R.drawable.ic_apps),
-    DRIVERS("S Pen drivers", "Drivers", R.drawable.ic_driver),
-    SETTINGS("Settings", "Setup", R.drawable.ic_settings),
+    ADVANCED("Advanced", "Advanced", R.drawable.ic_settings),
 }
 
 /**
@@ -141,9 +146,19 @@ private enum class Tab(
 fun ManagerScreen(
     state: ManagerState,
     actions: ManagerActions,
+    initialTab: String? = null,
+    onTabConsumed: (() -> Unit)? = null,
 ) {
-    var index by rememberSaveable { mutableStateOf(0) }
-    val selected = Tab.entries[index]
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(initialTab) {
+        when (initialTab) {
+            "edge" -> index = Tab.EDGE.ordinal
+            "advanced" -> index = Tab.ADVANCED.ordinal
+            "menu" -> index = Tab.MENU.ordinal
+        }
+        if (initialTab != null) onTabConsumed?.invoke()
+    }
+    val selected = Tab.entries[index.coerceIn(0, Tab.entries.lastIndex)]
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 1000.dp
@@ -203,7 +218,7 @@ fun ManagerScreen(
                             .fillMaxSize()
                     ) {
                         WarningBanners(state, actions)
-                        PageHost(tab = Tab.entries[index], state = state, actions = actions)
+                        PageHost(tab = selected, state = state, actions = actions)
                     }
                 }
             }
@@ -215,7 +230,7 @@ fun ManagerScreen(
                         AppTopBar(state, actions.onRefresh)
                         if (tabs) {
                             ScrollableTabRow(
-                                selectedTabIndex = index,
+                                selectedTabIndex = index.coerceIn(0, Tab.entries.lastIndex),
                                 containerColor = MaterialTheme.colorScheme.background,
                                 edgePadding = 8.dp,
                             ) {
@@ -319,10 +334,12 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             onY = actions.onEdgeY,
             onHandleSize = actions.onEdgeHandleSize,
             onHaptic = actions.onEdgeHaptic,
+            onShape = actions.onEdgeShape,
+            onEdgeTheme = actions.onEdgeTheme,
+            onOpenPanel = actions.onOpenEdgePanel,
             onEdgeSlotClick = actions.onEdgeSlotClick,
             onClearEdgeSlot = actions.onEdgeClear,
             onResetSlots = actions.onEdgeReset,
-            onLook = actions.onLook,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -376,26 +393,19 @@ private fun TabPage(tab: Tab, state: ManagerState, actions: ManagerActions) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        Tab.DRIVERS -> DriversTab(
+        Tab.ADVANCED -> AdvancedTab(
             state = state,
             onConfig = actions.onConfig,
             onApplyConfig = actions.onApplyConfig,
             onReset = actions.onReset,
             onFixFingers = actions.onFixFingers,
             onRefresh = actions.onRefresh,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        Tab.SETTINGS -> SettingsTab(
-            state = state,
             onTheme = actions.onTheme,
             onShowTouches = actions.onShowTouches,
-            onConfig = actions.onConfig,
             onQuickNoteInNotes = actions.onQuickNoteInNotes,
             onAppColorTheme = actions.onAppColorTheme,
-            onGoodLock = actions.onGoodLock,
+            onOpenNotes = actions.onOpenNotes,
             onReplaySetup = actions.onReplaySetup,
-            onRefresh = actions.onRefresh,
             modifier = Modifier.fillMaxSize(),
         )
     }

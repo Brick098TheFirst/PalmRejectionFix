@@ -61,16 +61,92 @@ enum class MenuLayout(val key: String, val title: String) {
 
     /** bubbles in a half-ring opening towards the middle of the screen */
     FAN("fan", "Fan"),
+
+    /** two-column tiles with an icon above each name */
+    CARDS("cards", "Cards"),
+
+    /** one vertical column of large icon buttons, no names */
+    COLUMN("column", "Column"),
+
+    /** staggered 3-2-3 grid of round cells */
+    HONEYCOMB("honeycomb", "Honeycomb"),
+
+    /** dense three-column icon grid */
+    COMPACT("compact", "Compact"),
+
+    /** wide four-column dock of icons */
+    DOCK("dock", "Dock"),
+
+    /** separate rounded pill rows with icon and name */
+    PILLS("pills", "Pills"),
+
+    /** bubbles on an arc over the icon */
+    ARC("arc", "Arc"),
     ;
 
     /** the shapes that are drawn as a card, as opposed to the bubble layouts */
-    val isCard: Boolean get() = this != RADIAL && this != FAN
+    val isCard: Boolean get() = this != RADIAL && this != FAN && this != ARC
 
-    /** only the list has room for names */
-    val hasLabels: Boolean get() = this == LIST
+    /** shapes with room for names */
+    val hasLabels: Boolean get() = this == LIST || this == CARDS || this == PILLS
 
     companion object {
         fun from(key: String?): MenuLayout = entries.firstOrNull { it.key == key } ?: LIST
+    }
+}
+
+/** Dedicated looks for the Opensung Edge handle and panel. */
+enum class EdgeTheme(
+    val key: String,
+    val title: String,
+    val plate: Long,
+    val plateEnd: Long,
+    val glyph: Long,
+    val accent: Long,
+    val dark: Boolean,
+) {
+    ONEUI("oneui", "One UI", 0xF2101B3A, 0xF21D3168, 0xFFFFFFFF, 0xFF5B8DEF, true),
+    GLASS("glass", "Glass", 0xB8121216, 0xB8272830, 0xFFFFFFFF, 0xFFBCE8FF, true),
+    AMOLED("amoled", "AMOLED", 0xFF040406, 0xFF0C0C10, 0xFFFFFFFF, 0xFFFFFFFF, true),
+    OCEAN("ocean", "Ocean", 0xF00C2E48, 0xF0124C70, 0xFFC4F1FF, 0xFF64D2FF, true),
+    SUNSET("sunset", "Sunset", 0xF02A1024, 0xF04C1D30, 0xFFFFE8D6, 0xFFFF9E64, true),
+    NEON("neon", "Neon", 0xFF0B0F0A, 0xFF102012, 0xFFD9FF3F, 0xFF9EFF00, true),
+    FOREST("forest", "Forest", 0xF00F2418, 0xF0173C28, 0xFFD9FBE5, 0xFF6EE7A8, true),
+    ROSE("rose", "Rose", 0xF82B1622, 0xF849213A, 0xFFFFE4EF, 0xFFFF7EB6, true),
+    LAVENDER("lavender", "Lavender", 0xF01E1636, 0xF0312558, 0xFFF0E9FF, 0xFFB79CFF, true),
+    GOLD("gold", "Gold", 0xF0181408, 0xF0332810, 0xFFFFE7A3, 0xFFFFC94D, true),
+    ARCTIC("arctic", "Arctic", 0xF0EAF6FF, 0xF0D3E8FA, 0xFF0B2A44, 0xFF2B8CDB, false),
+    CYBER("cyber", "Cyberpunk", 0xF0160B2E, 0xF02C1456, 0xFFFFE3FA, 0xFFFF3CC8, true),
+    MIDNIGHT("midnight", "Midnight", 0xF00D1329, 0xF0182248, 0xFFE0E7FF, 0xFF8EA2FF, true),
+    PAPER("paper", "Paper", 0xF8F7F1E2, 0xF8EDE0C8, 0xFF3A2B1C, 0xFF8D6E63, false),
+    MINT("mint", "Mint", 0xF00E2A28, 0xF0194541, 0xFFDDFBF6, 0xFF5EEAD4, true),
+    CRIMSON("crimson", "Crimson", 0xF02A0E12, 0xF0481B22, 0xFFFFE0E0, 0xFFFF6B6B, true),
+    COFFEE("coffee", "Coffee", 0xF02A1C14, 0xF0442F21, 0xFFF6E7D8, 0xFFD9A066, true),
+    ;
+
+    companion object {
+        fun from(key: String?): EdgeTheme = entries.firstOrNull { it.key == key } ?: ONEUI
+    }
+}
+
+/** Layout of the shortcut / app cells inside the Opensung Edge panel. */
+enum class EdgeShape(val key: String, val title: String, val detail: String) {
+    GRID("grid", "Grid", "4-column icon grid"),
+    COMPACT("compact", "Compact", "5-column dense grid"),
+    LIST("list", "List", "Icon and label rows"),
+    CARDS("cards", "Cards", "Two-column labelled cards"),
+    PILLS("pills", "Pills", "Full-width rounded pills"),
+    DOCK("dock", "Dock", "Large three-column icon dock"),
+    COVER("cover", "Cover", "Featured shortcut over a grid"),
+    HONEYCOMB("honeycomb", "Honeycomb", "Staggered 3-2-3 tiles"),
+    STRIP("strip", "Strip", "Pairs of horizontal chips"),
+    COLUMN("column", "Column", "Single column of large icons"),
+    CIRCLE("circle", "Circle", "Shortcuts around a circle"),
+    MOSAIC("mosaic", "Mosaic", "Mixed-size magazine tiles"),
+    ;
+
+    companion object {
+        fun from(key: String?): EdgeShape = entries.firstOrNull { it.key == key } ?: GRID
     }
 }
 
@@ -211,7 +287,7 @@ data class Prefs(
     val yFraction: Float = 0.5f,
     /** card beside the icon, or a ring of icons around it */
     val menuLayout: MenuLayout = MenuLayout.LIST,
-    /** list only: draw the label next to the icon, or the icon alone */
+    /** shapes with labels: draw the name beside/under the icon */
     val menuText: Boolean = true,
     val menuAnimation: MenuAnimation = MenuAnimation.SCALE,
     val menuLook: MenuLook = MenuLook.DARK,
@@ -247,6 +323,10 @@ data class Prefs(
     val edgeHandleDp: Float = 56f,
     /** Light haptic tick when the Edge handle is grabbed or the panel opens. */
     val edgeHaptic: Boolean = true,
+    /** Layout of the shortcut and app cells inside the Edge panel. */
+    val edgeShape: EdgeShape = EdgeShape.GRID,
+    /** Dedicated visual theme for the Edge handle and panel. */
+    val edgeTheme: EdgeTheme = EdgeTheme.ONEUI,
     /** Shortcuts shown on the Edge panel's Tools page (12 slots). */
     val edgeSlots: List<Slot> = defaultEdgeSlots(),
 
@@ -356,6 +436,8 @@ object Store {
             .put("edgeYFraction", prefs.edgeYFraction.toDouble())
             .put("edgeHandleDp", prefs.edgeHandleDp.toDouble())
             .put("edgeHaptic", prefs.edgeHaptic)
+            .put("edgeShape", prefs.edgeShape.key)
+            .put("edgeTheme", prefs.edgeTheme.key)
             .put("edgeSlots", slotsJson(prefs.edgeSlots.take(Prefs.EDGE_SLOT_COUNT)))
             .put("onboarded", prefs.onboarded)
             .toString(2)
@@ -446,6 +528,8 @@ object Store {
             edgeYFraction = json.optDouble("edgeYFraction", 0.55).toFloat().coerceIn(0.05f, 0.95f),
             edgeHandleDp = json.optDouble("edgeHandleDp", 56.0).toFloat().coerceIn(44f, 84f),
             edgeHaptic = json.optBoolean("edgeHaptic", true),
+            edgeShape = EdgeShape.from(json.optString("edgeShape")),
+            edgeTheme = EdgeTheme.from(json.optString("edgeTheme")),
             edgeSlots = edgeSlots.take(Prefs.EDGE_SLOT_COUNT),
             onboarded = json.optBoolean("onboarded", false),
         )

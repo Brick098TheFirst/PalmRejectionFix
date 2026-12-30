@@ -25,32 +25,34 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 
 ---
 
-## What's new in 6.0.0
+## What's new in 7.0.0
 
-- **Opensung DeX is gone.** Every DeX tab, action, service, activity, tile, drawable, preference,
-  test and document was removed. Opensung 6 never touches the Android wallpaper, the default
-  home activity or the Android taskbar, so the wallpaper/taskbar issues from DeX cannot recur.
-- **Opensung Edge panel.** An optional Samsung/One UI-style side handle opens a frosted sliding
-  panel with two pages: **Tools** (12 configurable shortcut slots, pre-filled with Quick note,
-  Smart select, Screen write, Screenshot, Opensung note, Air Command and Magnifier) and **Apps**
-  (every installed app). The handle can be dragged vertically, sits on either edge, resizes,
-  uses the menu colour theme and works with finger and S Pen, with haptic ticks and spring
-  slide/scrim animations. Configure it in the new **Edge** manager tab with a live preview.
-- **First-run guided setup.** A six-page Material 3 Expressive wizard with animated live previews
-  walks through palm rejection (pen type), floating button theme and menu look/layout/animation,
-  Edge panel side/position/size, appearance and companions. Every choice saves immediately;
-  Skip and replay from **Setup → Replay setup wizard** are always available.
-- **Guaranteed no root prompt at boot.** Preferences now live in local SharedPreferences
-  (`Store.load/save` never start a root shell) and background services only write root files when
-  a root shell is already open or a foreground screen explicitly asks. Boot only starts the
-  overlay service, which reads local preferences.
-- **Opensung Good Lock companion** (`com.opensung.goodlock`, separate repo): a Samsung Good
-  Lock-style suite with **QuickStar**, **NavStar**, **MultiStar** and **Sound Assistant** modules
-  using the root access granted by this module, with live animated previews. Opensung Manager
-  detects it and links to it from Home, Features, Pen/Menu/Tools pickers, the Edge panel, Air
-  Command and Setup; Good Lock links back to Opensung Manager. The module grants Magisk root
-  policy to Good Lock alongside the manager (and the manager refreshes it when launching).
-- Version 6.0.0 (`versionCode` 60000).
+- **Immersive guided setup, rebuilt.** Seven full-screen pages with an animated ambient
+  gradient backdrop, frosted glass cards, clickable progress segments, page-scale/slide
+  transitions and live looping previews: Welcome, Palm rejection, Pen button & menu, Edge,
+  Colours & appearance, Opensung Notes and Done. Wide tablets get a two-column layout with the
+  preview staying visible while controls scroll. Everything saves immediately; Skip and
+  **Advanced → Setup → Replay setup wizard** remain.
+- **12 pen-menu shapes.** Added Cards, Column, Honeycomb, Compact, Dock, Pills and Arc alongside
+  List, Ring, Grid, Strip and Fan. Cards/List/Pills honour the names toggle; Dock widens for four
+  columns; Arc floats bubbles on a rainbow over the pen button.
+- **12 Edge panel shapes** (Grid, Compact, List, Cards, Pills, Dock, Cover, Honeycomb, Strip,
+  Column, Circle with paging, Mosaic) applied to both the Tools shortcuts and the Apps page.
+- **17 dedicated Edge themes** (One UI, Glass, AMOLED, Ocean, Sunset, Neon, Forest, Rose,
+  Lavender, Gold, Arctic, Cyberpunk, Midnight, Paper, Mint, Crimson, Coffee) that recolour the
+  handle, panel gradient, tiles and accents independently from the menu palette. Still 21 menu
+  colour themes and 22 entrance animations.
+- **Edge settings actually open the Edge panel.** New **Open Edge panel now** button in the Edge
+  tab and in onboarding launches the real overlay via `HoverService`; the gear inside the panel
+  returns straight to the manager's **Edge** tab.
+- **Much deeper Opensung Notes integration.** New **Open Opensung Notes** action (pen menu, Edge
+  panel, Action Picker, Home, Tools, Air Command) plus **Open/Get Opensung Notes** rows in Setup
+  and onboarding with detected version. Quick Note, Smart Select and Screen Write all hand off
+  to Notes with timestamped titles; Smart Select now has a Notes chip too.
+- **Advanced tab.** Drivers and Setup now live together under **Advanced** with a quick
+  Drivers/Setup switch, keeping the main navigation to seven focused tabs
+  (Home, Edge, Palm, Pen, Tools, Menu, Advanced).
+- Version 7.0.0 (`versionCode` 70000).
 
 ## Earlier highlights (5.x and 4.x)
 
@@ -63,7 +65,8 @@ Tested on: **Samsung Galaxy Tab S7 FE Wi-Fi (SM-T733, `gts7fewifi`) running Line
 ## What's new in 4.0
 
 The companion app is a complete **Opensung Manager** with a Material 3 Expressive UI
-and eight pages: **Home**, **Edge**, **Palm**, **Pen**, **Tools**, **Menu**, **Drivers** and **Setup**.
+and seven pages: **Home**, **Edge**, **Palm**, **Pen**, **Tools**, **Menu** and **Advanced**
+(Drivers + Setup).
 
 - **16 floating button themes** - Classic, Glass, AMOLED, Neon, One UI, Aurora, Sunset, Ocean,
   Forest, Candy, Gold, Silver, Paper, Ink, Lavender and Cherry, with an optional halo glow.
@@ -334,13 +337,14 @@ instead of being placed at a raw `y` that could land under the navigation bar.
 - **Pen** - side-button gestures, button-plus-motion swipes, gesture tuning presets and the draw test.
 - **Tools** - all S Pen features in one hub: Smart Select, Screen Write, Quick Note, Air Command,
   Magnifier, Screenshot, Opensung Notes, the pen-button map and hardware capabilities.
-- **Menu** - shortcuts, floating button behaviour and position, 16 button themes, 5 shapes,
+- **Menu** - shortcuts, floating button behaviour and position, 16 button themes, 12 shapes,
   21 colour themes and 22 animations.
-- **Drivers** - the S Pen driver centre: kernel nodes, axes, battery/dock, profiles, detection tuning
-  and live grab counters.
-- **Setup** - Opensung Good Lock companion hand-off, replay setup wizard, Material You or
-  colour-theme palettes, show-touches, notes integration, capture status, log level, daemon status
-  and credits.
+- **Advanced** - one tab with a Drivers / Setup switch:
+  - **Drivers**: the S Pen driver centre — kernel nodes, axes, battery/dock, profiles, detection
+    tuning and live grab counters.
+  - **Setup**: replay setup wizard, Material You or colour-theme palettes, show-touches, Opensung
+    Notes integration (with version and Open/Get action), capture status, log level, daemon status
+    and credits.
 
 **Air Command** opens a full-screen grid of large pen-friendly tiles: Smart Select, Screen Write,
 Quick Note, Screenshot, Magnifier, Pen menu, Opensung Notes, Opensung Manager and Palm rejection.
@@ -359,33 +363,26 @@ The Edge panel is a `TYPE_APPLICATION_OVERLAY` handle drawn by `HoverService` (n
   window is a Compose overlay with a scrim that closes on outside tap, a spring slide-in from
   the chosen edge and haptic ticks.
 - **Tools** shows your 12 Edge shortcut slots (tap any in the **Edge** manager tab to assign an app,
-  pen tool, Air Command, Magnifier, Opensung Notes, Good Lock, palm toggle, menu action or key).
+  pen tool, Air Command, Magnifier, opensung Notes new/open, palm toggle, menu action or key).
   **Apps** shows every launchable app; tapping one launches it and closes the panel.
+- **12 Edge shapes** lay out Tools and Apps: Grid, Compact, List, Cards, Pills, Dock, Cover,
+  Honeycomb, Strip, Column, Circle (paged) and Mosaic. **17 Edge themes** recolour the handle,
+  panel gradient, tiles and accent. The Edge tab and onboarding show a live animated preview
+  with a miniature of the selected shape/theme, and **Open Edge panel now** launches the real
+  overlay on screen. The gear inside the panel jumps back to the manager's Edge tab.
 - Captures hide the handle and panel so screenshots stay clean. Orientation changes re-measure and
-  re-position everything. Preferences live in local SharedPreferences; the Edge tab has a live
-  animated preview of side, position, height, colours and slide animation.
+  re-position everything. Preferences live in local SharedPreferences.
 
 ### First-run setup wizard
 
-On first launch (or after **Setup → Replay setup wizard**) the app shows a six-page guided setup:
-Welcome, Palm rejection, Pen button & menu, Edge panel, Appearance & companions, Done. It uses
-animated frosted previews (palm blocking, floating button with the real button theme, menu
-sample with the real layout/animation, Edge panel, theme card), writes choices straight to
-preferences as you go, and can be skipped at any point. Palm rejection changes go through the
-normal foreground root path.
-
-### Opensung Good Lock
-
-**Opensung Good Lock** ([Brick098TheFirst/OpensungGoodLock](https://github.com/Brick098TheFirst/OpensungGoodLock))
-is a separate companion app (`com.opensung.goodlock`) with Samsung Good
-Lock-style modules: **QuickStar** (clock, battery, icon blacklist, heads-up), **NavStar**
-(navigation mode, gesture sensitivity, layout), **MultiStar** (freeform/multi-window) and
-**Sound Assistant** (volume panel side, haptics, touch sounds). Each module reads live system
-values through root only from its foreground UI and applies changes instantly with animated
-previews. It has no boot receiver or background service. The module's `customize.sh` and
-`service.sh` grant Magisk root policy to `com.opensung.goodlock` (and `.debug`) alongside the
-manager, and Opensung Manager links to it from Home, Features, pickers, Edge and Setup (and
-refreshes the policy when launching).
+On first launch (or after **Advanced → Setup → Replay setup wizard**) the app shows an
+immersive seven-page guided setup: Welcome, Palm rejection, Pen button & menu, Edge, Colours &
+appearance, Opensung Notes, Done. It uses an animated ambient backdrop, frosted glass cards,
+clickable progress segments, wide-tablet two-column layouts and live looping previews (palm
+blocking, floating button, menu sample with the real shape/theme/animation, Edge preview with
+real shape/theme and an "Open the real Edge panel now" button, theme card, Notes hand-off card).
+Choices write straight to preferences as you go, and Skip is always available. Palm rejection
+changes go through the normal foreground root path.
 
 ### Pen cursor
 
@@ -487,7 +484,7 @@ S Pens, `BTN_STYLUS2` on some, `BTN_STYLUS3` on a few, vendor codes on others. Y
 not calibrate it and there is nothing to press in advance: the daemon watches every
 key the pen sends, treats the known stylus button codes as the button, and *adopts*
 the first other key it sees, remembering it in `/data/adb/opensung/button` so it
-survives restarts. **Settings → Status** shows what it found
+survives restarts. **Advanced → Setup → Status** shows what it found
 (`BTN_STYLUS2 (0x14c, detected)`), and `pen_button_code = off` turns the button off
 if a pen sends something ambiguous.
 
@@ -829,7 +826,7 @@ receiver; opening the app is never required). Then work down this list:
 
 ### The pen cursor does not show
 
-**Settings → Status** answers all of this without a terminal; the Action report prints
+**Advanced → Setup → Status** answers all of this without a terminal; the Action report prints
 the same lines.
 
 1. **Pen input files** must be listed. `missing` means the ROM still sees the pen as a

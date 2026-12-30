@@ -30,8 +30,8 @@ data class ManagerState(
     val screenshotService: Boolean = false,
     /** Opensung Notes is installed, so Quick Note can hand off to it. */
     val notesInstalled: Boolean = false,
-    /** Opensung Good Lock is installed, so shortcuts can open it. */
-    val goodLockInstalled: Boolean = false,
+    /** Version of the installed Opensung Notes app, when present. */
+    val notesVersion: String? = null,
     /** True after the first refresh completed; gates onboarding vs manager. */
     val loaded: Boolean = false,
 ) {

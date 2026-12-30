@@ -24,7 +24,7 @@ fun SettingsTab(
     onConfig: (String, String) -> Unit,
     onQuickNoteInNotes: (Boolean) -> Unit,
     onAppColorTheme: (Boolean) -> Unit,
-    onGoodLock: () -> Unit,
+    onOpenNotes: () -> Unit,
     onReplaySetup: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -72,31 +72,32 @@ fun SettingsTab(
             )
             InfoRow(
                 "Notes app",
-                if (state.notesInstalled) "Installed (${dev.brick.opensung.core.OpensungNotes.PACKAGE})"
-                else "Not installed - built-in quick note is used",
+                if (state.notesInstalled) {
+                    "Installed${state.notesVersion?.let { " v$it" }.orEmpty()} (${dev.brick.opensung.core.OpensungNotes.PACKAGE})"
+                } else "Not installed - built-in quick note is used",
+            )
+            NavRow(
+                title = if (state.notesInstalled) "Open Opensung Notes" else "Get Opensung Notes",
+                detail = if (state.notesInstalled) {
+                    "Jump into the notes app on your library, or use Quick Note, Smart Select, Screen Write and the Edge panel to create notes."
+                } else {
+                    "Download Opensung Notes from GitHub to unlock note hand-off, Quick Note and save-to-notes."
+                },
+                icon = painterResource(R.drawable.ic_pen),
+                trailing = if (state.notesInstalled) "Open" else "Get",
+                onClick = onOpenNotes,
             )
             Note(
-                "Screen Write and the built-in Quick Note also have a Notes button that hands the " +
-                    "finished page straight into Opensung Notes as a new note."
+                "Quick Note, Smart Select and Screen Write can save directly into Opensung Notes; " +
+                    "the S Pen menu, Edge panel and Air Command can also open the app or create a new note."
             )
         }
 
-        // --- companions & setup ----------------------------------------------
-        SectionCard(title = "Companions & setup") {
-            NavRow(
-                title = "Opensung Good Lock",
-                detail = if (state.goodLockInstalled) {
-                    "Installed — QuickStar, NavStar, MultiStar and Sound Assistant are ready."
-                } else {
-                    "Optional Samsung Good Lock-style suite. Install it, then tap to open (uses module root)."
-                },
-                icon = painterResource(R.drawable.ic_goodlock),
-                trailing = if (state.goodLockInstalled) "Open" else "Not installed",
-                onClick = onGoodLock,
-            )
+        // --- setup -----------------------------------------------------------
+        SectionCard(title = "Setup") {
             NavRow(
                 title = "Replay setup wizard",
-                detail = "Walk through palm rejection, floating button, colours, animations and Edge panel again.",
+                detail = "Replay the immersive guided setup: palm rejection, menu shapes, colours, animations, Edge shapes and Edge themes.",
                 icon = painterResource(R.drawable.ic_restart),
                 trailing = "Start",
                 onClick = onReplaySetup,
@@ -186,11 +187,11 @@ fun SettingsTab(
             Text(
                 text = "Opensung Manager restores Samsung-style palm rejection on custom " +
                     "ROMs and adds a complete S Pen toolkit: Smart Select, Screen Write, Quick " +
-                    "Note, Air Command, Magnifier, pinned selections, button gestures, driver " +
-                    "diagnostics, 16 button themes, 21 colour themes and 22 entrance animations. " +
-                    "Opensung Edge adds an optional Samsung-style side panel with configurable shortcuts, " +
-                    "and Opensung Good Lock is a companion customization suite for root tweaks. The " +
-                    "first-run setup wizard configures everything with live previews.",
+                    "Note, Air Command, Magnifier, deep Opensung Notes integration, button gestures, " +
+                    "driver diagnostics, 16 button themes, 21 colour themes, 22 animations and " +
+                    "12 pen menu shapes. Opensung Edge adds an optional Samsung-style side panel " +
+                    "with 12 panel shapes, 17 dedicated Edge themes and configurable shortcuts; " +
+                    "the rebuilt immersive setup wizard configures everything with live previews.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             )

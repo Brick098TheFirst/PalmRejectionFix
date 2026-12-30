@@ -180,7 +180,7 @@ fun HomeTab(
                     Triple("Magnifier", "Zoom the screen", R.drawable.ic_magnifier) to Slot("magnifier", label = "Magnifier"),
                     Triple("Screenshot", "System capture", R.drawable.ic_screenshot) to Slot("screenshot", label = "Screenshot"),
                     Triple("Opensung Notes", "New blank note", R.drawable.ic_pen) to Slot("notes", label = "Opensung note"),
-                    Triple("Good Lock", "Customize Android", R.drawable.ic_goodlock) to Slot("goodlock", label = "Opensung Good Lock"),
+                    Triple("Open Notes", "Open the app", R.drawable.ic_pen) to Slot("notesapp", label = "Open Notes"),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items.chunked(cols).forEach { row ->

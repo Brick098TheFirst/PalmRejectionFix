@@ -168,6 +168,7 @@ private fun CaptureScreen(mode: String, sourcePath: String, onClose: () -> Unit)
                             when (mode) {
                                 CaptureWorkspace.WRITE -> "Screen write"
                                 CaptureWorkspace.NOTE -> "Quick note"
+                                CaptureWorkspace.SELECT -> "Smart select"
                                 else -> "Opensung note"
                             },
                         )
@@ -470,6 +471,9 @@ private fun CaptureToolsPanel(
                     }
                     MiniChip("Pin", false, enabled = !busy && canOutput) {
                         onAction("pin") { ok, msg -> notify(msg) }
+                    }
+                    MiniChip("Notes", false, enabled = !busy && canOutput) {
+                        onAction("notes") { _, msg -> notify(msg) }
                     }
                 } else {
                     MiniChip("Undo", false, enabled = canUndo) { onUndo() }

@@ -17,6 +17,7 @@ object OpensungNotes {
 
     const val PACKAGE = "com.neddy.nnotes"
     const val ACTION_NEW_NOTE = "com.neddy.nnotes.action.NEW_NOTE"
+    const val RELEASES_URL = "https://github.com/Brick098TheFirst/OpensungNotes/releases/latest"
 
     /** Release and debug builds use different application ids; accept either installed one. */
     private val PACKAGES = listOf(PACKAGE, "$PACKAGE.debug")
@@ -40,6 +41,31 @@ object OpensungNotes {
     }
 
     fun isInstalled(context: Context): Boolean = installedPackage(context) != null
+
+    /** Version name of the installed Opensung Notes build, or null when absent. */
+    fun versionName(context: Context): String? {
+        val pkg = installedPackage(context) ?: return null
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(pkg, 0)
+            info.versionName?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /** Open the Opensung Notes app itself on its current note / library screen. */
+    fun openApp(context: Context): Boolean {
+        val pkg = installedPackage(context) ?: return false
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?: Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(pkg)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
 
     /** Open a blank note, or one whose first page is [image] when supplied. */
     fun openNewNote(

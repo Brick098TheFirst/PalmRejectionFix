@@ -120,7 +120,8 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
             onOpenManager = {
                 startActivity(
                     Intent(this@HoverService, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(MainActivity.EXTRA_TAB, "edge")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 )
             }
             onPositionChanged = { fraction ->
@@ -186,6 +187,20 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
             }
 
             ACTION_RELOAD -> applyPrefs()
+
+            ACTION_OPEN_EDGE -> {
+                // Manager's "Open Edge panel now" button: read the latest preferences
+                // (shape, theme, side, slots) then slide the real panel in.
+                thread(name = "edge-open") {
+                    Store.invalidate()
+                    val latest = Store.load(this@HoverService)
+                    prefsCache = latest
+                    handler.post {
+                        edge?.update(latest)
+                        handler.postDelayed({ edge?.showPanel() }, 80L)
+                    }
+                }
+            }
 
             ACTION_TOGGLE_MENU -> {
                 suspended = false
@@ -313,7 +328,7 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
 
             ACTION_MENU -> toggleMenu()
 
-            "select", "write", "note", "notes" -> launchCapture(slot)
+            "select", "write", "note", "notes", "notesapp" -> launchCapture(slot)
 
             // "palm" flips config.conf and restarts the daemon, which needs root and
             // therefore a thread of its own
@@ -322,7 +337,7 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
                 if (message != null) handler.post { toast(message) }
             }
 
-            "magnifier", "aircommand", "goodlock" -> {
+            "magnifier", "aircommand" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
             }
@@ -410,7 +425,7 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
                 handler.post { toggleMenu() }
                 return@thread
             }
-            if (action.type == "select" || action.type == "write" || action.type == "note" || action.type == "notes") {
+            if (action.type == "select" || action.type == "write" || action.type == "note" || action.type == "notes" || action.type == "notesapp") {
                 handler.post { launchCapture(action) }
                 return@thread
             }
@@ -495,6 +510,7 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
         const val ACTION_FINGER = "dev.brick.opensung.action.FINGER"
         const val ACTION_PIN = "dev.brick.opensung.action.PIN"
         const val ACTION_TOGGLE_MENU = "dev.brick.opensung.action.TOGGLE_MENU"
+        const val ACTION_OPEN_EDGE = "dev.brick.opensung.action.OPEN_EDGE"
         const val EXTRA_NEAR = "near"
         const val EXTRA_GESTURE = "gesture"
         const val EXTRA_PATH = "path"
@@ -567,6 +583,19 @@ class HoverService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewMod
                 context.startService(
                     Intent(context, HoverService::class.java).setAction(ACTION_RELOAD)
                 )
+            } catch (t: Throwable) {
+            }
+        }
+
+        /** Open the actual Edge panel overlay on screen (foreground manager action). */
+        fun openEdge(context: Context) {
+            try {
+                val intent = Intent(context, HoverService::class.java).setAction(ACTION_OPEN_EDGE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             } catch (t: Throwable) {
             }
         }

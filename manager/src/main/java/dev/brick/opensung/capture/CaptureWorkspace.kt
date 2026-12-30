@@ -71,7 +71,8 @@ object CaptureWorkspace {
         // Default integration: Quick Note is a new note in Opensung Notes when it is
         // installed. The built-in pen page stays as the fallback (or when turned off).
         if (Store.load(appContext).quickNoteInNotes && OpensungNotes.isInstalled(appContext)) {
-            if (OpensungNotes.openNewNote(appContext)) {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
+            if (OpensungNotes.openNewNote(appContext, title = "Quick note $stamp")) {
                 onDone?.invoke()
                 return
             }
@@ -105,7 +106,16 @@ object CaptureWorkspace {
             WRITE -> launch(context, WRITE, onDone)
             NOTE -> launchNote(context, onDone)
             "notes" -> {
-                if (!OpensungNotes.openNewNote(context)) {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
+                if (!OpensungNotes.openNewNote(context, title = "Opensung note $stamp")) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context, "Opensung Notes is not installed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                onDone?.invoke()
+            }
+            "notesapp" -> {
+                if (!OpensungNotes.openApp(context)) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         Toast.makeText(context, "Opensung Notes is not installed", Toast.LENGTH_SHORT).show()
                     }
