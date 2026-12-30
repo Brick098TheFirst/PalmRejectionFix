@@ -8,28 +8,32 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import dev.brick.opensung.capture.CaptureWorkspace
 import dev.brick.opensung.core.AppEntry
 import dev.brick.opensung.core.Apps
 import dev.brick.opensung.core.Cursor
 import dev.brick.opensung.core.Daemon
-import dev.brick.opensung.core.DeXManager
+import dev.brick.opensung.core.Foreground
 import dev.brick.opensung.core.Gesture
 import dev.brick.opensung.core.ModuleConfig
-import dev.brick.opensung.core.PenButton
+import dev.brick.opensung.core.OpensungGoodLock
 import dev.brick.opensung.core.OpensungNotes
-import dev.brick.opensung.capture.CaptureWorkspace
+import dev.brick.opensung.core.PenButton
 import dev.brick.opensung.core.Prefs
 import dev.brick.opensung.core.Root
 import dev.brick.opensung.core.ScreenshotA11yService
 import dev.brick.opensung.core.Slot
 import dev.brick.opensung.core.Store
-import dev.brick.opensung.dex.DeXService
 import dev.brick.opensung.overlay.HoverService
 import dev.brick.opensung.ui.ActionPicker
 import dev.brick.opensung.ui.AppPicker
@@ -38,6 +42,7 @@ import dev.brick.opensung.ui.ExceptionsScreen
 import dev.brick.opensung.ui.ManagerActions
 import dev.brick.opensung.ui.ManagerScreen
 import dev.brick.opensung.ui.ManagerState
+import dev.brick.opensung.ui.OnboardingScreen
 import dev.brick.opensung.ui.OpensungTheme
 import dev.brick.opensung.ui.RootState
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +55,8 @@ private sealed interface Screen {
     data object DrawTest : Screen
     data class SlotPicker(val index: Int) : Screen
     data class SlotApp(val index: Int) : Screen
+    data class EdgePicker(val index: Int) : Screen
+    data class EdgeApp(val index: Int) : Screen
     data class ActionPickerFor(val gesture: Gesture) : Screen
     data class GestureApp(val gesture: Gesture) : Screen
     data class ExemptApp(val forButton: Boolean) : Screen
@@ -57,164 +64,180 @@ private sealed interface Screen {
 
 /**
  * The manager, and nothing else: every slow thing (root, files, package list) runs
- * off the main thread and lands back on it as state.
+ * off the main thread and lands back on it as state. Preferences and the onboarding
+ * wizard never touch root; root is only used when the manager is open.
  */
 class MainActivity : ComponentActivity() {
 
     private var state by mutableStateOf(ManagerState())
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var screen by mutableStateOf<Screen?>(null)
-    private var dexBusy by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // No permission dialogs: the module installs this app with -g and grants
-        // SYSTEM_ALERT_WINDOW / START_FOREGROUND / GET_USAGE_STATS through appops as
-        // root. The overlay button only exists for an APK sideloaded by hand.
         setContent {
             OpensungTheme(
                 mode = state.prefs.themeMode,
                 palette = state.prefs.menuLook.takeIf { state.prefs.appColorTheme },
             ) {
-                ManagerScreen(
-                    state = state,
-                    dexBusy = dexBusy,
-                    actions = ManagerActions(
-                        onTogglePalmRejection = ::setPalmRejection,
-                        onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
-                        onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
-                        onToggleAutoOpen = { on -> savePrefs(state.prefs.copy(autoOpenMenu = on)) },
-                        onToggleSnap = { on -> savePrefs(state.prefs.copy(iconSnapEdges = on)) },
-                        onPosition = { x, y ->
-                            savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
-                        },
-                        onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
-                        onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
-                        onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
-                        onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
-                        onButtonTheme = { theme -> savePrefs(state.prefs.copy(buttonTheme = theme)) },
-                        onIconGlow = { on -> savePrefs(state.prefs.copy(iconGlow = on)) },
-                        onIconSize = { size -> savePrefs(state.prefs.copy(iconSizeDp = size)) },
-                        onMenuHaptic = { on -> savePrefs(state.prefs.copy(menuHaptic = on)) },
-                        onCloseOutside = { on -> savePrefs(state.prefs.copy(menuCloseOutside = on)) },
-                        onQuickNoteInNotes = { on -> savePrefs(state.prefs.copy(quickNoteInNotes = on)) },
-                        onAppColorTheme = { on -> savePrefs(state.prefs.copy(appColorTheme = on)) },
-                        onSlotClick = ::openPicker,
-                        onClearSlot = ::clearSlot,
-                        onRefresh = { Root.retry(); refresh() },
-                        onRequestOverlay = ::requestOverlay,
-                        onStartService = { startHoverService() },
-                        onConfig = ::setConfig,
-                        onApplyConfig = ::applyConfig,
-                        onOpenExceptions = { screen = Screen.Exceptions },
-                        onReset = ::resetConfig,
-                        onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
-                        onOpenDrawTest = { screen = Screen.DrawTest },
-                        onFixFingers = ::fixFingers,
-                        onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
-                        onShowTouches = ::setShowTouches,
-                        onRunAction = ::runAction,
-                        onDeXEnter = ::enterDeX,
-                        onDeXExit = ::exitDeX,
-                        onDeXOpen = ::openDeX,
-                        onDeXWallpaper = { key -> savePrefs(state.prefs.copy(dexWallpaper = key)) },
-                        onDeXResetLayout = {
-                            savePrefs(state.prefs.copy(dexLayoutReady = false, dexGrid = emptyList(), dexPinned = emptyList()))
-                        },
-                        onDeXFreeform = { on ->
-                            val next = state.prefs.copy(dexFreeform = on)
-                            savePrefs(next)
-                            if (next.dexEnabled) {
-                                lifecycleScope.launch {
-                                    withContext(Dispatchers.IO) { DeXManager.applyEnvironment(this@MainActivity, next) }
-                                    refresh()
-                                }
-                            }
-                        },
-                        onDeXRepair = ::repairDeX,
-                    ),
-                )
-
-                when (val current = screen) {
-                    Screen.Exceptions -> ExceptionsScreen(
+                if (!state.loaded) {
+                    StartupLoading()
+                } else if (!state.prefs.onboarded) {
+                    OnboardingScreen(
                         prefs = state.prefs,
-                        onChange = { savePrefs(it) },
-                        onAdd = { forButton -> screen = Screen.ExemptApp(forButton) },
-                        onDismiss = { screen = null },
+                        palmEnabled = state.enabled,
+                        config = state.config,
+                        notesInstalled = state.notesInstalled,
+                        goodLockInstalled = state.goodLockInstalled,
+                        onPalmToggle = ::setPalmRejection,
+                        onUpdate = { savePrefs(it) },
+                        onConfig = ::setConfig,
+                        onDone = { savePrefs(state.prefs.copy(onboarded = true)) },
+                    )
+                } else {
+                    ManagerScreen(
+                        state = state,
+                        actions = ManagerActions(
+                            onTogglePalmRejection = ::setPalmRejection,
+                            onToggleIcon = { on -> savePrefs(state.prefs.copy(iconEnabled = on)) },
+                            onToggleIdleHide = { on -> savePrefs(state.prefs.copy(iconIdleHide = on)) },
+                            onToggleAutoOpen = { on -> savePrefs(state.prefs.copy(autoOpenMenu = on)) },
+                            onToggleSnap = { on -> savePrefs(state.prefs.copy(iconSnapEdges = on)) },
+                            onPosition = { x, y ->
+                                savePrefs(state.prefs.copy(xFraction = x, yFraction = y))
+                            },
+                            onLayout = { layout -> savePrefs(state.prefs.copy(menuLayout = layout)) },
+                            onMenuText = { on -> savePrefs(state.prefs.copy(menuText = on)) },
+                            onAnimation = { animation -> savePrefs(state.prefs.copy(menuAnimation = animation)) },
+                            onLook = { look -> savePrefs(state.prefs.copy(menuLook = look)) },
+                            onButtonTheme = { theme -> savePrefs(state.prefs.copy(buttonTheme = theme)) },
+                            onIconGlow = { on -> savePrefs(state.prefs.copy(iconGlow = on)) },
+                            onIconSize = { size -> savePrefs(state.prefs.copy(iconSizeDp = size)) },
+                            onMenuHaptic = { on -> savePrefs(state.prefs.copy(menuHaptic = on)) },
+                            onCloseOutside = { on -> savePrefs(state.prefs.copy(menuCloseOutside = on)) },
+                            onQuickNoteInNotes = { on -> savePrefs(state.prefs.copy(quickNoteInNotes = on)) },
+                            onAppColorTheme = { on -> savePrefs(state.prefs.copy(appColorTheme = on)) },
+                            onSlotClick = ::openPicker,
+                            onClearSlot = ::clearSlot,
+                            onRefresh = { Root.retry(); refresh() },
+                            onRequestOverlay = ::requestOverlay,
+                            onStartService = { startHoverService() },
+                            onConfig = ::setConfig,
+                            onApplyConfig = ::applyConfig,
+                            onOpenExceptions = { screen = Screen.Exceptions },
+                            onReset = ::resetConfig,
+                            onEditGesture = { gesture -> screen = Screen.ActionPickerFor(gesture) },
+                            onOpenDrawTest = { screen = Screen.DrawTest },
+                            onFixFingers = ::fixFingers,
+                            onTheme = { mode -> savePrefs(state.prefs.copy(themeMode = mode)) },
+                            onShowTouches = ::setShowTouches,
+                            onRunAction = ::runAction,
+                            onEdgeEnabled = { on -> savePrefs(state.prefs.copy(edgeEnabled = on)) },
+                            onEdgeSide = { side -> savePrefs(state.prefs.copy(edgeSide = side)) },
+                            onEdgeY = { y -> savePrefs(state.prefs.copy(edgeYFraction = y.coerceIn(0.05f, 0.95f))) },
+                            onEdgeHandleSize = { dp -> savePrefs(state.prefs.copy(edgeHandleDp = dp.coerceIn(44f, 84f))) },
+                            onEdgeHaptic = { on -> savePrefs(state.prefs.copy(edgeHaptic = on)) },
+                            onEdgeSlotClick = ::openEdgePicker,
+                            onEdgeClear = ::clearEdgeSlot,
+                            onEdgeReset = { savePrefs(state.prefs.copy(edgeSlots = Prefs.defaultEdgeSlots())) },
+                            onGoodLock = ::openGoodLock,
+                            onReplaySetup = { savePrefs(state.prefs.copy(onboarded = false)) },
+                        ),
                     )
 
-                    Screen.DrawTest -> DrawTestScreen(onBack = { screen = null })
+                    when (val current = screen) {
+                        Screen.Exceptions -> ExceptionsScreen(
+                            prefs = state.prefs,
+                            onChange = { savePrefs(it) },
+                            onAdd = { forButton -> screen = Screen.ExemptApp(forButton) },
+                            onDismiss = { screen = null },
+                        )
 
-                    is Screen.ActionPickerFor -> ActionPicker(
-                        title = current.gesture.title,
-                        current = state.prefs.action(current.gesture),
-                        onPick = { slot ->
-                            setPenAction(current.gesture, slot)
-                            screen = null
-                        },
-                        onPickApp = { screen = Screen.GestureApp(current.gesture) },
-                        onDismiss = { screen = null },
-                    )
+                        Screen.DrawTest -> DrawTestScreen(onBack = { screen = null })
 
-                    is Screen.GestureApp -> AppPicker(
-                        apps = apps,
-                        onPick = { entry ->
-                            setPenAction(
-                                current.gesture,
-                                Slot(type = "app", value = entry.pkg, label = entry.label),
-                            )
-                            screen = null
-                        },
-                        onDismiss = { screen = null },
-                    )
+                        is Screen.ActionPickerFor -> ActionPicker(
+                            title = current.gesture.title,
+                            current = state.prefs.action(current.gesture),
+                            onPick = { slot ->
+                                setPenAction(current.gesture, slot)
+                                screen = null
+                            },
+                            onPickApp = { screen = Screen.GestureApp(current.gesture) },
+                            onDismiss = { screen = null },
+                        )
 
-                    is Screen.ExemptApp -> AppPicker(
-                        apps = apps,
-                        onPick = { entry ->
-                            addExempt(entry.pkg, current.forButton)
-                            screen = Screen.Exceptions
-                        },
-                        onDismiss = { screen = Screen.Exceptions },
-                    )
+                        is Screen.GestureApp -> AppPicker(
+                            apps = apps,
+                            onPick = { entry ->
+                                setPenAction(
+                                    current.gesture,
+                                    Slot(type = "app", value = entry.pkg, label = entry.label),
+                                )
+                                screen = null
+                            },
+                            onDismiss = { screen = null },
+                        )
 
-                    is Screen.SlotPicker -> ActionPicker(
-                        title = "Menu entry ${current.index + 1}",
-                        current = state.prefs.slots.getOrNull(current.index) ?: Slot(),
-                        onPick = { slot ->
-                            assignSlot(current.index, slot)
-                            screen = null
-                        },
-                        onPickApp = { screen = Screen.SlotApp(current.index) },
-                        onDismiss = { screen = null },
-                    )
+                        is Screen.ExemptApp -> AppPicker(
+                            apps = apps,
+                            onPick = { entry ->
+                                addExempt(entry.pkg, current.forButton)
+                                screen = Screen.Exceptions
+                            },
+                            onDismiss = { screen = Screen.Exceptions },
+                        )
 
-                    is Screen.SlotApp -> AppPicker(
-                        apps = apps,
-                        onPick = { entry ->
-                            assignApp(current.index, entry)
-                            screen = null
-                        },
-                        onDismiss = { screen = Screen.SlotPicker(current.index) },
-                    )
+                        is Screen.SlotPicker -> ActionPicker(
+                            title = "Menu entry ${current.index + 1}",
+                            current = state.prefs.slots.getOrNull(current.index) ?: Slot(),
+                            onPick = { slot ->
+                                assignSlot(current.index, slot)
+                                screen = null
+                            },
+                            onPickApp = { screen = Screen.SlotApp(current.index) },
+                            onDismiss = { screen = null },
+                        )
 
-                    null -> Unit
+                        is Screen.SlotApp -> AppPicker(
+                            apps = apps,
+                            onPick = { entry ->
+                                assignApp(current.index, entry)
+                                screen = null
+                            },
+                            onDismiss = { screen = Screen.SlotPicker(current.index) },
+                        )
+
+                        is Screen.EdgePicker -> ActionPicker(
+                            title = "Edge shortcut ${current.index + 1}",
+                            current = state.prefs.edgeSlots.getOrNull(current.index) ?: Slot(),
+                            onPick = { slot ->
+                                assignEdgeSlot(current.index, slot)
+                                screen = null
+                            },
+                            onPickApp = { screen = Screen.EdgeApp(current.index) },
+                            onDismiss = { screen = null },
+                        )
+
+                        is Screen.EdgeApp -> AppPicker(
+                            apps = apps,
+                            onPick = { entry ->
+                                assignEdgeApp(current.index, entry)
+                                screen = null
+                            },
+                            onDismiss = { screen = Screen.EdgePicker(current.index) },
+                        )
+
+                        null -> Unit
+                    }
                 }
             }
         }
-        runInitialRepair()
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
-    }
-
-    private fun runInitialRepair() {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { DeXManager.ensureV6Repair(this@MainActivity) }
-            refresh()
-        }
     }
 
     // --- state ----------------------------------------------------------------
@@ -230,11 +253,6 @@ class MainActivity : ComponentActivity() {
         return ScreenshotA11yService.connected
     }
 
-    /**
-     * "The hand stopped working": the daemon may still be holding the touchscreen. Killing
-     * it closes the grabbed device - the kernel releases the grab - and the Action script
-     * starts it again. Root work, so off the main thread; the toast is the receipt.
-     */
     private fun fixFingers() {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { Daemon.restart() }
@@ -248,30 +266,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Re-read everything; root is a cached shell, so this is cheap. */
+    /** Re-read everything; root is only used while this foreground screen is open. */
     private fun refresh() {
         lifecycleScope.launch {
             val fresh = withContext(Dispatchers.IO) {
                 Store.invalidate()
                 val prefs = Store.load(this@MainActivity)
-                val cursor = Cursor.snapshot()
+                val rootGranted = Root.available()
+                val cursor = if (rootGranted) Cursor.snapshot() else Cursor.Snapshot()
+                if (rootGranted) Foreground.sync(this@MainActivity, prefs, allowRoot = true)
                 ManagerState(
-                    enabled = ModuleConfig.enabled(),
+                    enabled = if (rootGranted) ModuleConfig.enabled() else true,
                     prefs = prefs,
-                    status = ModuleConfig.status(),
-                    config = ModuleConfig.values(),
-                    daemonRunning = ModuleConfig.daemonRunning(),
+                    status = if (rootGranted) ModuleConfig.status() else emptyMap(),
+                    config = if (rootGranted) ModuleConfig.values() else emptyMap(),
+                    daemonRunning = if (rootGranted) ModuleConfig.daemonRunning() else false,
                     canDraw = HoverService.canDraw(this@MainActivity),
-                    rootState = if (Root.available()) RootState.Granted else RootState.Denied,
+                    rootState = if (rootGranted) RootState.Granted else RootState.Denied,
                     serviceRunning = HoverService.isRunning,
                     cursorVariant = cursor.variant,
                     cursorInstalled = cursor.installed,
                     showTouches = cursor.showTouches,
                     penFiles = cursor.penFiles,
                     appVersion = BuildConfig.VERSION_NAME,
-                    screenshotService = screenshotService(),
+                    screenshotService = if (rootGranted) screenshotService() else ScreenshotA11yService.connected,
                     notesInstalled = OpensungNotes.isInstalled(this@MainActivity),
-                    dexStatus = DeXManager.status(prefs),
+                    goodLockInstalled = OpensungGoodLock.isInstalled(this@MainActivity),
+                    loaded = true,
                 )
             }
             state = fresh
@@ -309,98 +330,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // --- Opensung DeX ----------------------------------------------------------
-
-    private fun enterDeX() {
-        if (dexBusy != null) return
-        dexBusy = "Starting Opensung DeX…"
-        lifecycleScope.launch {
-            try {
-                val ok = withContext(Dispatchers.IO) {
-                    val prefs = Store.load(this@MainActivity).copy(dexEnabled = true)
-                    DeXManager.enter(this@MainActivity, prefs)
-                }
-                if (!ok) {
-                    toast("Could not enter Opensung DeX")
-                } else {
-                    DeXService.start(this@MainActivity)
-                    DeXManager.openHome(this@MainActivity)
-                }
-                refresh()
-            } finally {
-                dexBusy = null
-            }
-        }
-    }
-
-    private fun exitDeX() {
-        if (dexBusy != null) return
-        dexBusy = "Exiting Opensung DeX…"
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) { DeXManager.exitAndRestore(this@MainActivity) }
-                refresh()
-            } finally {
-                dexBusy = null
-            }
-        }
-    }
-
-    private fun openDeX() {
-        if (state.prefs.dexEnabled && DeXManager.sessionActive) {
-            DeXManager.openHome(this)
-            refresh()
-            return
-        }
-        if (dexBusy != null) return
-        dexBusy = "Opening Opensung DeX…"
-        lifecycleScope.launch {
-            try {
-                val prefs = state.prefs.copy(dexEnabled = true)
-                val ok = withContext(Dispatchers.IO) {
-                    if (DeXManager.sessionActive) {
-                        Store.save(this@MainActivity, prefs)
-                        true
-                    } else if (state.prefs.dexEnabled) {
-                        DeXManager.applyEnvironment(this@MainActivity, prefs)
-                    } else {
-                        DeXManager.enter(this@MainActivity, prefs)
-                    }
-                }
-                if (ok) {
-                    DeXService.start(this@MainActivity)
-                    DeXManager.openHome(this@MainActivity)
-                } else {
-                    toast("Could not open Opensung DeX")
-                }
-                refresh()
-            } finally {
-                dexBusy = null
-            }
-        }
-    }
-
-    private fun repairDeX() {
-        if (dexBusy != null) return
-        dexBusy = "Repairing Android taskbar…"
-        lifecycleScope.launch {
-            try {
-                val ok = withContext(Dispatchers.IO) { DeXManager.repairSystem(this@MainActivity, markUpgrade = true) }
-                toast(if (ok) "Android taskbar and launcher repaired" else "Repair finished with warnings")
-                refresh()
-            } finally {
-                dexBusy = null
-            }
-        }
-    }
-
-    /** Run an Air Command tool from the Home or Features tiles. */
+    /** Run an Air Command / Home / Features / Edge tool. */
     private fun runAction(slot: Slot) {
         when (slot.type) {
             "select", "write", "note", "notes" -> CaptureWorkspace.launch(this, slot)
             "menu" -> HoverService.toggleMenuFrom(this)
-            "dex" -> enterDeX()
-            "app", "magnifier", "aircommand" -> {
+            "app", "magnifier", "aircommand", "goodlock" -> {
                 val message = PenButton.performSlot(this, slot)
                 if (message != null) toast(message)
             }
@@ -425,15 +360,26 @@ class MainActivity : ComponentActivity() {
 
     private fun savePrefs(prefs: Prefs) {
         state = state.copy(prefs = prefs)
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { Store.save(this@MainActivity, prefs) }
-            HoverService.reload(this@MainActivity)
-        }
+        // Local preferences only: no root shell, and apply() makes the write cheap
+        // enough to stay synchronous so rapid slider drags can never land out of order.
+        Store.save(this@MainActivity, prefs)
+        HoverService.reload(this@MainActivity)
     }
 
     private fun openPicker(index: Int) {
         screen = Screen.SlotPicker(index)
         loadApps()
+    }
+
+    private fun openEdgePicker(index: Int) {
+        screen = Screen.EdgePicker(index)
+        loadApps()
+    }
+
+    private fun openGoodLock() {
+        if (!OpensungGoodLock.launch(this)) {
+            toast("Opensung Good Lock is not installed")
+        }
     }
 
     private fun loadApps() {
@@ -449,7 +395,6 @@ class MainActivity : ComponentActivity() {
         savePrefs(state.prefs.copy(slots = slots.toList()))
     }
 
-    /** Put any action - a system one or an app - into a menu slot. */
     private fun assignSlot(index: Int, slot: Slot) {
         val slots = state.prefs.slots.toMutableList()
         while (slots.size < Prefs.SLOT_COUNT) slots.add(Slot())
@@ -461,6 +406,23 @@ class MainActivity : ComponentActivity() {
         val slots = state.prefs.slots.toMutableList()
         if (index in slots.indices) slots[index] = Slot()
         savePrefs(state.prefs.copy(slots = slots.toList()))
+    }
+
+    private fun assignEdgeApp(index: Int, entry: AppEntry) {
+        assignEdgeSlot(index, Slot(type = "app", value = entry.pkg, label = entry.label))
+    }
+
+    private fun assignEdgeSlot(index: Int, slot: Slot) {
+        val slots = state.prefs.edgeSlots.toMutableList()
+        while (slots.size < Prefs.EDGE_SLOT_COUNT) slots.add(Slot())
+        if (index in slots.indices) slots[index] = slot
+        savePrefs(state.prefs.copy(edgeSlots = slots.take(Prefs.EDGE_SLOT_COUNT)))
+    }
+
+    private fun clearEdgeSlot(index: Int) {
+        val slots = state.prefs.edgeSlots.toMutableList()
+        if (index in slots.indices) slots[index] = Slot()
+        savePrefs(state.prefs.copy(edgeSlots = slots.take(Prefs.EDGE_SLOT_COUNT)))
     }
 
     private fun setPenAction(gesture: Gesture, slot: Slot) {
@@ -508,5 +470,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         HoverService.start(this)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun StartupLoading() {
+    Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            CircularProgressIndicator()
+        }
     }
 }

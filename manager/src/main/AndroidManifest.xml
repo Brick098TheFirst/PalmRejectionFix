@@ -11,9 +11,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- the menu is a launcher: it has to see every installed app to offer it -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <!-- Only used once to restore a wallpaper backup left by Opensung DeX 5.0.
-         Opensung DeX 6+ never changes the Android system wallpaper. -->
-    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- which app is in front, for the per-app exceptions: the module grants the
          GET_USAGE_STATS app-op at install time, so there is no prompt -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
@@ -22,6 +19,8 @@
     <queries>
         <package android:name="com.neddy.nnotes" />
         <package android:name="com.neddy.nnotes.debug" />
+        <package android:name="com.opensung.goodlock" />
+        <package android:name="com.opensung.goodlock.debug" />
         <intent>
             <action android:name="com.neddy.nnotes.action.NEW_NOTE" />
         </intent>
@@ -62,41 +61,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!--
-          Opensung DeX: the Windows-like desktop. It is launched explicitly by root /
-          the manager and never registers as HOME, so entering or exiting DeX never
-          changes the user's default launcher.
-        -->
-        <activity
-            android:name=".dex.DeXHomeActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|keyboard|navigation"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="@string/dex_app_name"
-            android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:theme="@style/Theme.Opensung.DeX" />
-
-        <!-- Blocking Material 3 loading screen while exiting Opensung DeX. -->
-        <activity
-            android:name=".dex.DeXExitActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="@string/dex_app_name"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Opensung.DeX" />
-
-        <!-- DeX app drawer and search: a translucent Material 3 panel. -->
-        <activity
-            android:name=".dex.DeXAppDrawerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="@string/dex_app_name"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Opensung.Translucent"
-            android:windowSoftInputMode="adjustResize" />
 
         <!-- Air Command: the large S Pen command hub, started from gestures and menus. -->
         <activity
@@ -141,15 +105,6 @@
                 android:value="pen-hover-menu" />
         </service>
 
-        <!-- Keeps the Opensung DeX taskbar floating above freeform app windows. -->
-        <service
-            android:name=".dex.DeXService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="desktop-window-taskbar" />
-        </service>
 
         <!--
           SystemUI's own screenshot, for the menu's Screenshot action and the pen button.
@@ -205,20 +160,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Quick Settings tile: enter or exit Opensung DeX from the shade. -->
-        <service
-            android:name=".DeXTile"
-            android:exported="true"
-            android:icon="@drawable/ic_dex"
-            android:label="@string/dex_tile_name"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.ACTIVE_TILE"
-                android:value="true" />
-        </service>
 
         <!-- Quick Settings tile: palm rejection without opening anything -->
         <service

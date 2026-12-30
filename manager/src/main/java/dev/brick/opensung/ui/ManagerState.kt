@@ -1,6 +1,5 @@
 package dev.brick.opensung.ui
 
-import dev.brick.opensung.core.DeXStatus
 import dev.brick.opensung.core.Prefs
 
 enum class RootState { Granted, Denied, Unknown }
@@ -31,8 +30,10 @@ data class ManagerState(
     val screenshotService: Boolean = false,
     /** Opensung Notes is installed, so Quick Note can hand off to it. */
     val notesInstalled: Boolean = false,
-    /** Live Opensung DeX environment snapshot. */
-    val dexStatus: DeXStatus = DeXStatus(),
+    /** Opensung Good Lock is installed, so shortcuts can open it. */
+    val goodLockInstalled: Boolean = false,
+    /** True after the first refresh completed; gates onboarding vs manager. */
+    val loaded: Boolean = false,
 ) {
     /** One short line, no explanations. */
     fun palmSummary(): String = when {

@@ -9,11 +9,11 @@ data class AppEntry(
     val pkg: String,
     val label: String,
     val icon: Drawable?,
-    /** "package/activity" of the launcher entry, used by Opensung DeX freeform launch. */
+    /** "package/activity" of the launcher entry. */
     val component: String = "",
 )
 
-/** The installed apps the pen menu and Opensung DeX can launch. */
+/** The installed apps the pen menu, Edge panel and pen actions can launch. */
 object Apps {
 
     fun launchable(context: Context): List<AppEntry> {

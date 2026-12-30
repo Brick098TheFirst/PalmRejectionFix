@@ -187,9 +187,8 @@ enum class MenuLook(
  * gestures, the per-app exceptions and the app's own theme. The pen cursor is not
  * here on purpose - it is a static overlay, chosen while the module is flashed.
  *
- * Kept in the module's state directory, not in app-private storage: the APK is
- * reinstalled by the module on every update and a re-signed update loses app data,
- * while /data/adb survives.
+ * Kept in app-private SharedPreferences only. Reading and saving never touch root,
+ * so the boot service and overlays can load preferences without a superuser prompt.
  */
 data class Prefs(
     val iconEnabled: Boolean = true,
@@ -237,23 +236,23 @@ data class Prefs(
     /** follow the system, or force one of them */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
 
-    // --- Opensung DeX --------------------------------------------------------
-    /** DeX mode is active: the module hides the Android tablet taskbar and the desktop runs. */
-    val dexEnabled: Boolean = false,
-    /** wallpaper key chosen on the DeX desktop */
-    val dexWallpaper: String = "bloom",
-    /** packages pinned to the DeX taskbar */
-    val dexPinned: List<String> = emptyList(),
-    /** packages placed on the DeX desktop grid; "" is an empty grid cell */
-    val dexGrid: List<String> = emptyList(),
-    /** true after the first-run desktop and taskbar suggestions were written */
-    val dexLayoutReady: Boolean = false,
-    /** hide the Android tablet taskbar with settings through the module's root grant */
-    val dexHideTaskbar: Boolean = true,
-    /** hide system status and navigation bars while DeX mode is active */
-    val dexImmersive: Boolean = true,
-    /** launch apps into resizable freeform windows (desktop mode) */
-    val dexFreeform: Boolean = true,
+    // --- Opensung Edge side panel --------------------------------------------
+    /** Show the Samsung-style Edge panel handle at the side of the screen. */
+    val edgeEnabled: Boolean = true,
+    /** "right" or "left" screen edge for the Edge handle and panel. */
+    val edgeSide: String = "right",
+    /** Vertical handle position as a fraction of the usable screen (0..1). */
+    val edgeYFraction: Float = 0.55f,
+    /** Edge handle height in dp (44..84). */
+    val edgeHandleDp: Float = 56f,
+    /** Light haptic tick when the Edge handle is grabbed or the panel opens. */
+    val edgeHaptic: Boolean = true,
+    /** Shortcuts shown on the Edge panel's Tools page (12 slots). */
+    val edgeSlots: List<Slot> = defaultEdgeSlots(),
+
+    // --- first-run setup ------------------------------------------------------
+    /** The guided setup wizard has been completed. */
+    val onboarded: Boolean = false,
 ) {
     fun action(gesture: Gesture): Slot = penActions[gesture.key] ?: Slot()
 
@@ -265,9 +264,23 @@ data class Prefs(
          * slots are what fills it.
          */
         const val SLOT_COUNT = 8
+        const val EDGE_SLOT_COUNT = 12
 
         fun defaultSlots(): List<Slot> = List(SLOT_COUNT) { i ->
             if (i == 0) Slot(type = "screenshot", label = "Screenshot") else Slot()
+        }
+
+        fun defaultEdgeSlots(): List<Slot> = List(EDGE_SLOT_COUNT) { i ->
+            when (i) {
+                0 -> Slot("note", "", "Quick note")
+                1 -> Slot("select", "", "Smart select")
+                2 -> Slot("write", "", "Screen write")
+                3 -> Slot("screenshot", "", "Screenshot")
+                4 -> Slot("notes", "", "Opensung note")
+                5 -> Slot("aircommand", "", "Air Command")
+                6 -> Slot("magnifier", "", "Magnifier")
+                else -> Slot()
+            }
         }
     }
 }
@@ -277,10 +290,14 @@ object Store {
     @Volatile
     private var cached: Prefs? = null
 
+    /**
+     * Preferences live in app-private SharedPreferences only. Reading or saving them
+     * never starts a root shell, so background services at boot can never trigger a
+     * superuser prompt.
+     */
     fun load(context: Context): Prefs {
         cached?.let { return it }
-        val text = Root.readFile(ModuleConfig.MENU)
-        val prefs = if (text.isNotBlank()) parse(text) else prefsFallback(context)
+        val prefs = prefsFallback(context)
         cached = prefs
         return prefs
     }
@@ -288,7 +305,7 @@ object Store {
     fun save(context: Context, prefs: Prefs): Boolean {
         cached = prefs
         prefsFallbackWrite(context, prefs)
-        return Root.writeFile(ModuleConfig.MENU, toJson(prefs), context.cacheDir)
+        return true
     }
 
     fun invalidate() {
@@ -334,14 +351,13 @@ object Store {
             .put("exemptPalm", JSONArray(prefs.exemptPalm))
             .put("exemptButton", JSONArray(prefs.exemptButton))
             .put("themeMode", prefs.themeMode.key)
-            .put("dexEnabled", prefs.dexEnabled)
-            .put("dexWallpaper", prefs.dexWallpaper)
-            .put("dexPinned", JSONArray(prefs.dexPinned))
-            .put("dexGrid", JSONArray(prefs.dexGrid))
-            .put("dexLayoutReady", prefs.dexLayoutReady)
-            .put("dexHideTaskbar", prefs.dexHideTaskbar)
-            .put("dexImmersive", prefs.dexImmersive)
-            .put("dexFreeform", prefs.dexFreeform)
+            .put("edgeEnabled", prefs.edgeEnabled)
+            .put("edgeSide", prefs.edgeSide)
+            .put("edgeYFraction", prefs.edgeYFraction.toDouble())
+            .put("edgeHandleDp", prefs.edgeHandleDp.toDouble())
+            .put("edgeHaptic", prefs.edgeHaptic)
+            .put("edgeSlots", slotsJson(prefs.edgeSlots.take(Prefs.EDGE_SLOT_COUNT)))
+            .put("onboarded", prefs.onboarded)
             .toString(2)
     }
 
@@ -363,17 +379,6 @@ object Store {
         return out
     }
 
-    /** Like [parseList] but keeps empty strings: they are empty cells in the DeX grid. */
-    private fun parseGrid(json: JSONObject, key: String): List<String> {
-        val array = json.optJSONArray(key) ?: return emptyList()
-        val out = ArrayList<String>(array.length())
-        for (i in 0 until array.length()) {
-            out.add(array.optString(i, ""))
-        }
-        while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
-        return out
-    }
-
     private fun parse(text: String): Prefs = try {
         val json = JSONObject(text)
         val slots = ArrayList<Slot>()
@@ -381,6 +386,16 @@ object Store {
             for (i in 0 until array.length()) slots.add(parseSlot(array.optJSONObject(i)) ?: Slot())
         }
         while (slots.size < Prefs.SLOT_COUNT) slots.add(Slot())
+
+        val edgeSlots = ArrayList<Slot>()
+        json.optJSONArray("edgeSlots")?.let { array ->
+            for (i in 0 until array.length()) edgeSlots.add(parseSlot(array.optJSONObject(i)) ?: Slot())
+        }
+        while (edgeSlots.size < Prefs.EDGE_SLOT_COUNT) edgeSlots.add(Slot())
+        if (edgeSlots.all { it.type.isEmpty() } && !json.has("edgeSlots")) {
+            edgeSlots.clear()
+            edgeSlots.addAll(Prefs.defaultEdgeSlots())
+        }
 
         val actions = HashMap<String, Slot>()
         json.optJSONObject("penActions")?.let { obj ->
@@ -426,14 +441,13 @@ object Store {
             exemptPalm = parseList(json, "exemptPalm"),
             exemptButton = parseList(json, "exemptButton"),
             themeMode = ThemeMode.from(json.optString("themeMode")),
-            dexEnabled = json.optBoolean("dexEnabled", false),
-            dexWallpaper = json.optString("dexWallpaper", "bloom").ifBlank { "bloom" },
-            dexPinned = parseList(json, "dexPinned"),
-            dexGrid = parseGrid(json, "dexGrid"),
-            dexLayoutReady = json.optBoolean("dexLayoutReady", false),
-            dexHideTaskbar = json.optBoolean("dexHideTaskbar", true),
-            dexImmersive = json.optBoolean("dexImmersive", true),
-            dexFreeform = json.optBoolean("dexFreeform", true),
+            edgeEnabled = json.optBoolean("edgeEnabled", true),
+            edgeSide = json.optString("edgeSide", "right").let { if (it == "left") "left" else "right" },
+            edgeYFraction = json.optDouble("edgeYFraction", 0.55).toFloat().coerceIn(0.05f, 0.95f),
+            edgeHandleDp = json.optDouble("edgeHandleDp", 56.0).toFloat().coerceIn(44f, 84f),
+            edgeHaptic = json.optBoolean("edgeHaptic", true),
+            edgeSlots = edgeSlots.take(Prefs.EDGE_SLOT_COUNT),
+            onboarded = json.optBoolean("onboarded", false),
         )
     } catch (t: Throwable) {
         Prefs()

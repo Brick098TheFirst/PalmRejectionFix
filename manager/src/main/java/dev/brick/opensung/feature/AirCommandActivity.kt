@@ -72,8 +72,6 @@ import dev.brick.opensung.ui.OpensungTheme
  */
 class AirCommandActivity : ComponentActivity() {
 
-    private var busy by mutableStateOf(false)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -85,7 +83,6 @@ class AirCommandActivity : ComponentActivity() {
             ) {
                 AirCommandScreen(
                     notesInstalled = dev.brick.opensung.core.OpensungNotes.isInstalled(this),
-                    busy = busy,
                     onRun = ::runAndClose,
                     onClose = { finish() },
                 )
@@ -94,19 +91,6 @@ class AirCommandActivity : ComponentActivity() {
     }
 
     private fun runAndClose(slot: Slot) {
-        if (slot.type == "dex") {
-            if (busy) return
-            busy = true
-            Thread {
-                val message = PenButton.performSlot(applicationContext, slot)
-                Handler(Looper.getMainLooper()).post {
-                    busy = false
-                    if (message != null) Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-            }.start()
-            return
-        }
         finish()
         // Let this activity leave the screen before a capture tool takes its frame.
         Handler(Looper.getMainLooper()).postDelayed({
@@ -140,7 +124,6 @@ private data class Command(
 @Composable
 private fun AirCommandScreen(
     notesInstalled: Boolean,
-    busy: Boolean,
     onRun: (Slot) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -150,7 +133,7 @@ private fun AirCommandScreen(
         Command("Quick Note", "A fresh note, right now", R.drawable.ic_pen, Slot("note", label = "Quick note")),
         Command("Screenshot", "System screenshot with thumbnail", R.drawable.ic_screenshot, Slot("screenshot", label = "Screenshot")),
         Command("Magnifier", "Zoom into the screen with the pen", R.drawable.ic_magnifier, Slot("magnifier", label = "Magnifier")),
-        Command("Opensung DeX", "Desktop mode with taskbar and windows", R.drawable.ic_dex, Slot("dex", label = "Opensung DeX")),
+        Command("Good Lock", "Samsung-style customization suite", R.drawable.ic_goodlock, Slot("goodlock", label = "Opensung Good Lock")),
         Command("Pen menu", "Open the floating pen button menu", R.drawable.ic_apps, Slot("menu", label = "Pen menu")),
         Command(
             "Opensung Notes",
@@ -274,39 +257,6 @@ private fun AirCommandScreen(
                                 )
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
-
-    if (busy) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-            ),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.38f))
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 4.dp, modifier = Modifier.size(34.dp))
-                        Spacer(Modifier.width(16.dp))
-                        Text("Starting Opensung DeX…", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

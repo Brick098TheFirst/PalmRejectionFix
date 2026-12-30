@@ -63,6 +63,12 @@ object PenButton {
                 null
             }
 
+            "goodlock" -> if (OpensungGoodLock.launch(context)) {
+                null
+            } else {
+                "Opensung Good Lock is not installed"
+            }
+
             "magnifier" -> {
                 context.startActivity(
                     android.content.Intent(context, dev.brick.opensung.feature.MagnifierActivity::class.java)

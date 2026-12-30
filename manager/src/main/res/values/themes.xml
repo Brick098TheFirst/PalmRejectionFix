@@ -21,11 +21,6 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 
-    <!-- Opensung DeX home: edge-to-edge desktop, fullscreen hints. -->
-    <style name="Theme.Opensung.DeX" parent="Theme.Opensung">
-        <item name="android:windowFullscreen">true</item>
-        <item name="android:windowContentTransitions">false</item>
-    </style>
 
     <!-- Magnifier captures the app behind it before drawing, so its window stays
          translucent until the screenshot is ready. -->

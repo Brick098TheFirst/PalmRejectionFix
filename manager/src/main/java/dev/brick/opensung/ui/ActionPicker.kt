@@ -70,11 +70,11 @@ fun ActionPicker(
                     onClick = { onPick(Slot(type = "magnifier", label = "Magnifier")) },
                 )
                 NavRow(
-                    title = "Opensung DeX",
-                    detail = "Desktop mode: hidden Android taskbar, Windows-like desktop, taskbar, search, freeform windows.",
-                    icon = painterResource(R.drawable.ic_dex),
-                    selected = current.type == "dex",
-                    onClick = { onPick(Slot(type = "dex", label = "Opensung DeX")) },
+                    title = "Opensung Good Lock",
+                    detail = "Open the Samsung Good Lock-style customization suite (QuickStar, NavStar, MultiStar, Sound Assistant).",
+                    icon = painterResource(R.drawable.ic_goodlock),
+                    selected = current.type == "goodlock",
+                    onClick = { onPick(Slot(type = "goodlock", label = "Opensung Good Lock")) },
                 )
             }
 

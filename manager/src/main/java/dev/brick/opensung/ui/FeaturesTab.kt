@@ -47,9 +47,9 @@ fun FeaturesTab(
         Triple("Quick Note", "A new page in seconds, with Opensung Notes hand-off", R.drawable.ic_pen) to Slot("note", label = "Quick note"),
         Triple("Air Command", "The large command hub for every pen tool", R.drawable.ic_aircommand) to Slot("aircommand", label = "Air Command"),
         Triple("Magnifier", "Capture and zoom into the screen from 1x to 6x", R.drawable.ic_magnifier) to Slot("magnifier", label = "Magnifier"),
-        Triple("Opensung DeX", "A desktop with a Windows-like taskbar and freeform windows", R.drawable.ic_dex) to Slot("dex", label = "Opensung DeX"),
         Triple("Screenshot", "Android's own screenshot with thumbnail", R.drawable.ic_screenshot) to Slot("screenshot", label = "Screenshot"),
         Triple("Opensung Notes", "Open a blank note in the notes companion", R.drawable.ic_pen) to Slot("notes", label = "Opensung note"),
+        Triple("Opensung Good Lock", "Samsung Good Lock-style root customization suite", R.drawable.ic_goodlock) to Slot("goodlock", label = "Opensung Good Lock"),
     )
 
     PageScroller(modifier) {
@@ -182,7 +182,8 @@ fun FeaturesTab(
                 detail = "Show the floating menu immediately when the S Pen enters hover range.",
             )
             InfoRow("Opensung Notes", if (state.notesInstalled) "Installed — note hand-off ready" else "Not installed — built-in page used")
-            InfoRow("Opensung DeX", if (state.dexStatus.enabled) "Active — ${state.dexStatus.taskbarSummary()}" else "Off — open the DeX tab to enter desktop mode")
+            InfoRow("Opensung Good Lock", if (state.goodLockInstalled) "Installed — root customization suite ready" else "Not installed — get it from GitHub")
+            InfoRow("Edge panel", if (prefs.edgeEnabled) "Shown on the ${prefs.edgeSide} edge" else "Off")
             InfoRow("Screen capture", if (state.screenshotService) "Accessibility frame capture connected" else "Root screencap fallback")
             InfoRow("Floating pen button", if (prefs.iconEnabled) "On · ${prefs.buttonTheme.title}" else "Hidden")
         }

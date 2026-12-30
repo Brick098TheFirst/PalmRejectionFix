@@ -370,6 +370,7 @@ private fun slotKind(slot: Slot): String = when (slot.type) {
     "palm" -> "palm switch"
     "magnifier" -> "screen tool"
     "aircommand" -> "command hub"
+    "goodlock" -> "Good Lock"
     else -> "action"
 }
 
